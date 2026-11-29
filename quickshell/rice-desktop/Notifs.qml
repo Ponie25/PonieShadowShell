@@ -39,6 +39,8 @@ Scope {
     readonly property string theme: v("colors", "shell")
     readonly property real popupAlpha: v("popup_opacity", 0.85)
     readonly property real ccAlpha: v("opacity", 0.8)
+    readonly property bool popupBlur: v("blur_popups", true) !== false
+    readonly property bool ccBlur: v("blur", true) !== false
     readonly property string posX: v("pos_x", "right")
     readonly property string posY: v("pos_y", "top")
     readonly property int popW: v("popup_width", 380)
@@ -106,8 +108,9 @@ Scope {
     // notification object (it is gone as soon as it is dismissed)
     property int seq: 0
     property var drops: []             // keys to dismiss for good once they are gone
-    signal showed(var n)               // the Dynamic bar's island shows it
-    property bool islandTakes: false   // the island shows notifications, so only urgent ones pop up
+    signal islandNotification(var n)
+    property string islandEdge: ""    // empty when the centered island is unavailable
+    readonly property bool islandTakes: posX === "center" && posY === islandEdge
     // V6.80: a volume or brightness pop-up (rice-media, swayosd-like: one that replaces itself) takes the place of
     // the last one instead of piling up, and is not kept in the list: holding a key made dozens of them
     function osdLike(n) { const a = String(n.appName || ""); return a === "rice-media" || a === "swayosd" }
@@ -133,16 +136,15 @@ Scope {
             return
         }
         if (nfy.dnd && !urgent(n)) return
-        nfy.showed(n)
         if (islandTakes && !urgent(n)) {
-            Quickshell.execDetached(["bash", "-c", "SWAYNC_APP_NAME=\"$1\" \"$HOME/.local/bin/rice-sound\" notify", "_", n.appName || ""])
-            return
+            nfy.islandNotification(n)
+        } else {
+            const e = { key: ++nfy.seq, n: n }
+            const p = pops.slice(); p.unshift(e)
+            pops = p
+            if (p.length > 4) leave(p[p.length - 1].key)
+            try { n.closed.connect(function() { nfy.leave(e.key) }) } catch (x) { }
         }
-        const e = { key: ++nfy.seq, n: n }
-        const p = pops.slice(); p.unshift(e)
-        pops = p
-        if (p.length > 4) leave(p[p.length - 1].key)
-        try { n.closed.connect(function() { nfy.leave(e.key) }) } catch (x) { }
         Quickshell.execDetached(["bash", "-c", "SWAYNC_APP_NAME=\"$1\" \"$HOME/.local/bin/rice-sound\" notify", "_", n.appName || ""])
     }
     function find(key) { for (let i = 0; i < pops.length; i++) if (pops[i].key === key) return pops[i]; return null }
@@ -156,7 +158,7 @@ Scope {
         goneT.restart()
     }
     Timer {
-        id: goneT; interval: 280
+        id: goneT; interval: Look.motionDuration(280)
         onTriggered: {
             const l = nfy.leaving
             const gone = nfy.pops.filter(function(x) { return l.indexOf(x.key) >= 0 })
@@ -195,7 +197,7 @@ Scope {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "rice-notify-popup"
         // niri: blur behind each pop-up (Hyprland blurs this layer with its own rule)
-        NiriBlur { win: popWin; radius: Look.sq ? 0 : (nfy.radius); on: popWin.visible
+        NiriBlur { win: popWin; radius: Look.sq ? 0 : (nfy.radius); on: nfy.popupBlur && popWin.visible; followTransforms: true
             items: Array.prototype.filter.call(popCol.children, function(c) { return c.popup === true && !c.out }) }
         Column {
             id: popCol
@@ -203,7 +205,7 @@ Scope {
             width: parent.width - 40
             spacing: 10
             // the others slide softly to make room
-            move: Transition { NumberAnimation { properties: "y"; duration: 460; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+            move: Transition { enabled: Look.motionEnabled; NumberAnimation { properties: "y"; duration: Look.motionDuration(460); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
             Repeater {
                 model: nfy.pops
                 delegate: NotifCard {

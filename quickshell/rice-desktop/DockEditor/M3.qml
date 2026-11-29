@@ -1,0 +1,1 @@
+../../rice-settings/M3.qml

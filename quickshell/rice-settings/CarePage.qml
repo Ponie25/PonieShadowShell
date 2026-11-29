@@ -81,6 +81,12 @@ Item {
             } else if (doP.done === "update") {
                 page.status(I18n.t("The update goes on in the terminal"))
                 page.waitFor("update")
+            } else if (doP.done === "restore-backup") {
+                let warnings = []
+                try { warnings = JSON.parse(doOut.text).warnings || [] } catch (_) {}
+                page.status(warnings.length > 0
+                    ? I18n.t("Backup restored. Could not reapply: %1", warnings.join(", "))
+                    : I18n.t("Restored: your setup from before is kept too"))
             } else if (doP.done !== "") page.status(doP.done)
             listP.running = true
             if (!perfP.running) perfP.running = true
@@ -275,8 +281,8 @@ Item {
             spacing: 10
             Btn { primary: true; sym: "save"; icon: ""; enabled: !page.busy; text: I18n.t("Save a backup now")
                 onClicked: page.act(["bash", "-c", "\"$HOME/.local/bin/rice-backup\" save"], I18n.t("Saved in DarkShadow-backups")) }
-            Btn { sym: "folder_open"; icon: ""; text: I18n.t("Open the folder")
-                onClicked: Quickshell.execDetached(["bash", "-c", "mkdir -p \"$HOME/DarkShadow-backups\"; xdg-open \"$HOME/DarkShadow-backups\""]) }
+            Btn { sym: "folder_open"; icon: ""; text: I18n.t("Open the folder"); enabled: page.backups.folder !== ""
+                onClicked: Quickshell.execDetached(["bash", "-c", 'mkdir -p -- "$1" && exec xdg-open "$1"', "_", page.backups.folder]) }
         }
         T { visible: (page.backups.backups || []).length === 0; text: I18n.t("No backups yet."); color: M3.inkDim; font.pixelSize: 13 }
         Repeater {
@@ -293,7 +299,7 @@ Item {
                     x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 56 - restoreBtn.width - 30
                     T { text: bk.modelData.made !== "" ? bk.modelData.made : bk.modelData.name; font.pixelSize: 14; elide: Text.ElideRight; width: parent.width }
                     T { font.pixelSize: 12; color: M3.inkDim; elide: Text.ElideRight; width: parent.width
-                        text: (bk.modelData.name.indexOf("before-restore") === 0 ? I18n.t("Before a restore") + "  ·  " : "")
+                        text: !bk.modelData.ok ? I18n.t("Invalid or incomplete backup") : (bk.modelData.name.indexOf("before-restore") === 0 ? I18n.t("Before a restore") + "  ·  " : "")
                               + (bk.modelData.version !== "" ? "V" + bk.modelData.version + "  ·  " : "") + page.mb(bk.modelData.size) + (bk.modelData.host !== "" ? "  ·  " + bk.modelData.host : "") }
                 }
                 Btn {
@@ -304,7 +310,7 @@ Item {
                     onClicked: {
                         if (!bk.asking) { page.confirm = bk.modelData.path; return }
                         page.confirm = ""
-                        page.act(["bash", "-c", "\"$HOME/.local/bin/rice-backup\" restore \"$1\"", "_", bk.modelData.path], I18n.t("Restored: your setup from before is kept too"))
+                        page.act(["bash", "-c", "\"$HOME/.local/bin/rice-backup\" restore \"$1\"", "_", bk.modelData.path], "restore-backup")
                     }
                 }
             }

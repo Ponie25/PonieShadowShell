@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "DockEditor" as DockEditor
 
 // Edit mode (SUPER + ALT + W): the panel on the left. Sections that open and close:
 //   Widgets         every widget as a chip: click to put it on the desktop (and select it), × takes it away
@@ -74,9 +75,9 @@ Item {
         ds(["icons", k, v])
     }
     function entryId(e) { return String(e.id || "").replace(/\.desktop$/, "") }
-    function pinnedId(e) { return !!dk && (dk.dc.apps || []).indexOf(entryId(e)) >= 0 }
-    function pinEntry(e) { const id = entryId(e); if (!dk || id === "" || pinnedId(e)) return; dk.setApps((dk.dc.apps || []).concat([id])) }
-    function unpinApp(id) { if (dk) dk.setApps((dk.dc.apps || []).filter(function(x) { return x !== id })) }
+    function pinnedId(e) { return !!dk && (dk.config.apps || []).indexOf(entryId(e)) >= 0 }
+    function pinEntry(e) { const id = entryId(e); if (!dk || id === "" || pinnedId(e)) return; dk.setPin(id, true) }
+    function unpinApp(id) { if (dk) dk.setPin(id, false) }
     // the dock's order (V4.94): a part one step to the left or right; past your apps it lands on their other side
     function moveMod(i, d) {
         const l = (dk.order || []).slice(), j = i + d
@@ -85,7 +86,7 @@ Item {
         dk.setKey("mods", l.join(","))
     }
     function moveApp(i, d) {
-        const l = (dk.dc.apps || []).slice(), j = i + d
+        const l = (dk.config.apps || []).slice(), j = i + d
         if (j < 0 || j >= l.length) return
         const x = l[i]; l[i] = l[j]; l[j] = x
         dk.setApps(l)
@@ -184,10 +185,10 @@ Item {
         width: col.width
         height: head.height + (open ? inner.implicitHeight + 14 : 0)
         clip: true
-        Behavior on height { NumberAnimation { duration: 460; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(460); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
         opacity: ep.stg(sec.order); transform: Translate { x: (1 - ep.stg(sec.order)) * -30 }
         Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (22); color: sec.open ? pal.card : (hm.containsMouse ? pal.card : Qt.rgba(1, 1, 1, 0.03))
-            Behavior on color { ColorAnimation { duration: 200 } } }
+            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(200) } } }
         Item {
             id: head
             width: parent.width; height: 58
@@ -203,7 +204,7 @@ Item {
                 Text { width: parent.width; elide: Text.ElideRight; text: sec.sub; color: pal.dim; font.family: Fonts.main; font.pixelSize: 11 }
             }
             MIcon { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "expand_more"; glyph: ""; color: pal.dim
-                rotation: sec.open ? 180 : 0; Behavior on rotation { NumberAnimation { duration: 420; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } } }
+                rotation: sec.open ? 180 : 0; Behavior on rotation { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(420); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } } }
             MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sec.open = !sec.open }
         }
         Column {
@@ -212,7 +213,7 @@ Item {
             width: parent.width - 24
             spacing: 8
             opacity: sec.open ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
+            Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300) } }
         }
     }
     component Switchy: Item {
@@ -226,14 +227,20 @@ Item {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: 46; height: 28; radius: Look.sq ? 0 : (14)
             color: sw.on ? pal.primary : pal.cardHi
-            Behavior on color { ColorAnimation { duration: 180 } }
+            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
             Rectangle {
                 width: sw.on ? 20 : 14; height: width; radius: Look.sq ? 0 : (width / 2)
                 anchors.verticalCenter: parent.verticalCenter
                 x: sw.on ? parent.width - width - 4 : 7
                 color: sw.on ? pal.inkPrimary : pal.dim
-                Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                Behavior on width { NumberAnimation { duration: 200 } }
+                MIcon {
+                    visible: Look.switchIcons
+                    anchors.centerIn: parent; size: parent.width - 4
+                    name: sw.on ? "check" : "close"; glyph: sw.on ? "" : ""
+                    color: sw.on ? pal.primary : pal.cardHi
+                }
+                Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
             }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sw.flipped(!sw.on) }
         }
@@ -252,8 +259,8 @@ Item {
                 width: pt.implicitWidth + 22; height: 30
                 radius: Look.sq ? 0 : (on ? 15 : 9)
                 color: on ? pal.primary : (pm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
-                Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                Behavior on color { ColorAnimation { duration: 160 } }
+                Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                 Text { id: pt; anchors.centerIn: parent; text: modelData[1]; color: parent.on ? pal.inkPrimary : pal.fg; font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.Medium }
                 MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pls.chosen(modelData[0]) }
             }
@@ -283,12 +290,12 @@ Item {
             id: tr
             y: 24; width: parent.width; height: 20
             readonly property real hx: 2 + (width - 4) * sl.f
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(0, tr.hx - 6); height: 14; color: pal.primary
-                topLeftRadius: Look.sq ? 0 : (7); bottomLeftRadius: Look.sq ? 0 : (7); topRightRadius: Look.sq ? 0 : (3); bottomRightRadius: Look.sq ? 0 : (3) }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: tr.hx + 6; width: Math.max(0, tr.width - x); height: 14; color: pal.cardHi
-                topRightRadius: Look.sq ? 0 : (7); bottomRightRadius: Look.sq ? 0 : (7); topLeftRadius: Look.sq ? 0 : (3); bottomLeftRadius: Look.sq ? 0 : (3) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: Math.max(0, tr.hx - 6); height: 14 * Look.sliderThick; color: pal.primary
+                topLeftRadius: Look.sq ? 0 : height / 2; bottomLeftRadius: topLeftRadius; topRightRadius: Look.sq ? 0 : 3; bottomRightRadius: topRightRadius }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: tr.hx + 6; width: Math.max(0, tr.width - x); height: 14 * Look.sliderThick; color: pal.cardHi
+                topRightRadius: Look.sq ? 0 : height / 2; bottomRightRadius: topRightRadius; topLeftRadius: Look.sq ? 0 : 3; bottomLeftRadius: topLeftRadius }
             Rectangle { x: tr.hx - 2; anchors.verticalCenter: parent.verticalCenter; width: 4; height: sl.drag ? 26 : 22; radius: Look.sq ? 0 : (2); color: pal.primary
-                Behavior on height { NumberAnimation { duration: 160 } } }
+                Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160) } } }
         }
         MouseArea {
             anchors.fill: tr; anchors.topMargin: -8; anchors.bottomMargin: -6
@@ -300,8 +307,8 @@ Item {
             onReleased: { sl.drag = false; sl.done(sl.live) }
         }
     }
-    // a choice of three with a little screen each that shows it (the dock's position, its style)
-    component MiniTiles: Row {
+    // Small previews of the dock positions and styles.
+    component MiniTiles: Flow {
         id: mt
         property var options: []           // [[value, label], ...]
         property string current: ""
@@ -311,6 +318,7 @@ Item {
         signal chosen(string v)
         width: parent ? parent.width : 276
         spacing: 6
+        readonly property int columns: Math.min(3, Math.max(1, options.length))
         Repeater {
             model: mt.options
             delegate: Rectangle {
@@ -319,15 +327,15 @@ Item {
                 readonly property bool on: mt.current === modelData[0]
                 readonly property string e: mt.kind === "pos" ? modelData[0] : mt.edge
                 readonly property string st: mt.kind === "style" ? modelData[0] : mt.sty
-                width: (mt.width - mt.spacing * (mt.options.length - 1)) / Math.max(1, mt.options.length)
+                width: Math.floor((mt.width - mt.spacing * (mt.columns - 1)) / mt.columns)
                 height: 80
                 radius: Look.sq ? 0 : (on ? 22 : 14)
                 color: on ? pal.container : (tm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
                 border.width: on ? 2 : 0; border.color: pal.primary
-                Behavior on radius { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                Behavior on color { ColorAnimation { duration: 160 } }
+                Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                 scale: tm.pressed ? 0.95 : 1
-                Behavior on scale { NumberAnimation { duration: 120 } }
+                Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(120) } }
                 Rectangle {
                     id: scr
                     x: 10; y: 10; width: parent.width - 20; height: 40; radius: Look.sq ? 0 : (10)
@@ -343,20 +351,45 @@ Item {
                         x: scr.v ? (tl.e === "left" ? (scr.full ? 0 : 3) : scr.width - width - (scr.full ? 0 : 3)) : (scr.width - width) / 2
                         y: scr.v ? (scr.height - height) / 2 : scr.height - height - (scr.full ? 0 : 3)
                         radius: Look.sq ? 0 : (scr.full ? 0 : 4)
-                        color: tl.st === "pills" ? "transparent" : scr.ink
+                        color: ["pills", "minimal", "groups"].includes(tl.st) ? "transparent" : scr.ink
                         Grid {
                             anchors.centerIn: parent
-                            columns: scr.v ? 1 : 4
-                            spacing: tl.st === "pills" ? 2 : 3
+                            columns: scr.v ? 1 : 2
+                            spacing: 3
                             Repeater {
-                                model: 4
-                                Rectangle { width: tl.st === "pills" ? 6 : 3; height: width; radius: Look.sq ? 0 : (tl.st === "pills" ? 2 : 1.5)
-                                    color: tl.st === "pills" ? scr.ink : (tl.on ? pal.inkPrimary : pal.surface) }
+                                model: tl.st === "groups" ? [2, 2] : [4]
+                                delegate: Rectangle {
+                                    id: sample
+                                    required property int modelData
+                                    readonly property int inset: tl.st === "groups" ? 2 : 0
+                                    width: sampleGrid.implicitWidth + 2 * inset
+                                    height: sampleGrid.implicitHeight + 2 * inset
+                                    radius: Look.sq ? 0 : Math.min(width, height) / 2
+                                    color: tl.st === "groups" ? scr.ink : "transparent"
+                                    Grid {
+                                        id: sampleGrid
+                                        anchors.centerIn: parent
+                                        columns: scr.v ? 1 : sample.modelData
+                                        spacing: 2
+                                        Repeater {
+                                            model: sample.modelData
+                                            delegate: Rectangle {
+                                                required property int index
+                                                width: tl.st === "pills" || (tl.st === "minimal" && index === 3) ? 6 : 3
+                                                height: width
+                                                radius: Look.sq ? 0 : width / 2
+                                                color: tl.st === "pills" || tl.st === "minimal" ? scr.ink
+                                                    : (tl.on ? pal.inkPrimary : pal.surface)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 56; text: Tr.t(tl.modelData[1])
+                Text { x: 4; width: parent.width - 8; y: 56; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    text: Tr.t(tl.modelData[1])
                     color: tl.on ? pal.inkContainer : pal.fg; font.family: Fonts.main; font.pixelSize: 12; font.weight: tl.on ? Font.DemiBold : Font.Normal }
                 MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: mt.chosen(tl.modelData[0]) }
             }
@@ -432,7 +465,7 @@ Item {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: 40; height: 40; radius: Look.sq ? 0 : (dm.pressed ? 12 : 20)
                     color: dm.containsMouse ? pal.primary : pal.card
-                    Behavior on radius { NumberAnimation { duration: 200 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
                     MIcon { anchors.centerIn: parent; size: 20; name: "check"; glyph: ""; color: dm.containsMouse ? pal.inkPrimary : pal.fg }
                     MouseArea { id: dm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ep.root.finishEditing() }
                 }
@@ -466,10 +499,10 @@ Item {
                             width: (parent.width - 12) / 3; height: 70
                             radius: Look.sq ? 0 : (wc.on ? 20 : 14)
                             color: wc.picked ? pal.primary : (wc.on ? pal.container : (wm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05)))
-                            Behavior on radius { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                            Behavior on color { ColorAnimation { duration: 180 } }
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
                             scale: wm.pressed ? 0.94 : 1
-                            Behavior on scale { NumberAnimation { duration: 140 } }
+                            Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140) } }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; y: 14; text: wc.modelData.icon; font.family: Fonts.icons; font.pixelSize: 19
                                 color: wc.picked ? pal.inkPrimary : (wc.on ? pal.inkContainer : pal.fg) }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; y: 43; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
@@ -544,8 +577,8 @@ Item {
                             width: (parent.width - 6) / 2; height: 34
                             radius: Look.sq ? 0 : (on ? 17 : 10)
                             color: on ? pal.container : (mm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
-                            Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                            Behavior on color { ColorAnimation { duration: 160 } }
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                             MIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 15; name: modelData.i; glyph: modelData.g; filled: parent.on; color: parent.on ? pal.inkContainer : pal.dim }
                             Text { x: 32; width: parent.width - 40; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: modelData.n
                                 color: parent.on ? pal.inkContainer : pal.fg; font.family: Fonts.main; font.pixelSize: 12 }
@@ -621,22 +654,32 @@ Item {
                 id: secDock
                 key: "dock"
                 order: 5
-                readonly property var d: ep.dk ? ep.dk.dc : ({})
+                readonly property var d: ep.dk ? ep.dk.config : ({})
                 icon: "dock_to_bottom"; glyph: String.fromCodePoint(0xF10A9); title: Tr.t("Dock")
-                sub: !ep.dk || !ep.dk.on ? Tr.t("Off") : (Tr.t(ep.cap(ep.dk.edge)) + "  ·  " + Tr.t(ep.cap(ep.dk.style)) + "  ·  " + (secDock.d.apps || []).length + Tr.t(" pinned"))
+                sub: !ep.dk || !ep.dk.on ? Tr.t("Off") : (Tr.t(ep.cap(ep.dk.edge)) + "  ·  "
+                    + Tr.t(ep.dk.grouped ? "Grouped pills" : ep.cap(ep.dk.style)) + "  ·  " + (secDock.d.apps || []).length + Tr.t(" pinned"))
                 Switchy { label: Tr.t("Show the dock"); on: !!ep.dk && ep.dk.on; onFlipped: function(v) { ep.dk.setKey("enabled", v) } }
                 Label { text: Tr.t("Position") }
                 MiniTiles { kind: "pos"; options: [["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]
                     current: ep.dk ? ep.dk.edge : "bottom"; edge: current; sty: ep.dk ? ep.dk.style : "floating"
                     onChosen: function(v) { ep.dk.setKey("position", v) } }
                 Label { text: Tr.t("Style") }
-                MiniTiles { kind: "style"; options: [["floating", "Floating"], ["pills", "Pills"], ["full", "Full"]]
+                MiniTiles { kind: "style"; options: [["floating", "Floating"], ["pills", "Pills"], ["full", "Full"], ["minimal", "Minimal"], ["groups", "Grouped pills"]]
                     current: ep.dk ? ep.dk.style : "floating"; edge: ep.dk ? ep.dk.edge : "bottom"; sty: current
                     onChosen: function(v) { ep.dk.setKey("style", v) } }
                 Label { text: Tr.t("When it shows") }
                 Pills { options: [["always", Tr.t("Always")], ["auto", Tr.t("When the pointer comes")]]
                     current: secDock.d.hover !== false ? "auto" : "always"
                     onChosen: function(v) { ep.dk.setKey("hover", v === "auto") } }
+                DockEditor.DockLayoutEditor {
+                    width: parent.width
+                    visible: !!ep.dk && ep.dk.grouped
+                    modules: ep.dk ? ep.dk.layout : []
+                    apps: ep.dk ? ep.dk.items : []
+                    savedGroups: secDock.d.pillGroups || null
+                    iconForApp: app => ep.dk ? ep.dk.iconFor(app) : ""
+                    onLayoutChanged: function(groups) { ep.dk.setLayout(groups) }
+                }
                 Slide { label: Tr.t("Icon size"); unit: " px"; lo: 24; hi: 64; value: ep.dk ? ep.dk.icon : 34
                     onMoved: function(v) { ep.dk.preview("iconSize", Math.round(v)) }
                     onDone: function(v) { ep.dk.setKey("iconSize", Math.round(v)) } }
@@ -644,9 +687,9 @@ Item {
                     onMoved: function(v) { ep.dk.preview("gap", Math.round(v)) }
                     onDone: function(v) { ep.dk.setKey("gap", Math.round(v)) } }
                 Slide { label: Tr.t("See-through"); unit: " %"; lo: 0; hi: 80
-                    value: Math.round((1 - (secDock.d.opacity !== undefined ? Number(secDock.d.opacity) : 0.78)) * 100)
-                    onMoved: function(v) { ep.dk.preview("opacity", (1 - Math.round(v) / 100).toFixed(2)) }
-                    onDone: function(v) { ep.dk.setKey("opacity", (1 - Math.round(v) / 100).toFixed(2)) } }
+                    value: Math.round((1 - (ep.dk ? ep.dk.opacityValue : 0.78)) * 100)
+                    onMoved: function(v) { ep.dk.preview(ep.dk.opacityKey, 1 - Math.round(v) / 100) }
+                    onDone: function(v) { ep.dk.setKey(ep.dk.opacityKey, (1 - Math.round(v) / 100).toFixed(2)) } }
                 Slide { label: Tr.t("Magnify under the pointer"); unit: " %"; lo: 0; hi: 100; value: secDock.d.magnify !== undefined ? Number(secDock.d.magnify) : 0
                     onMoved: function(v) { ep.dk.preview("magnify", Math.round(v / 5) * 5) }
                     onDone: function(v) { ep.dk.setKey("magnify", Math.round(v / 5) * 5) } }
@@ -670,10 +713,10 @@ Item {
                             radius: Look.sq ? 0 : (on ? 20 : 14)
                             color: on ? pal.container : (mtm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
                             border.width: on ? 2 : 0; border.color: pal.primary
-                            Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(150) } }
                             scale: mtm.pressed ? 0.94 : 1
-                            Behavior on scale { NumberAnimation { duration: 140 } }
+                            Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140) } }
                             MIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 13; size: 21; name: mt.modelData[2]; glyph: String.fromCodePoint(mt.modelData[3])
                                 color: mt.on ? pal.inkContainer : pal.fg }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; y: 42; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
@@ -738,48 +781,13 @@ Item {
                         }
                     }
                 }
-                Label { text: Tr.t("Pinned apps") + "  ·  " + (secDock.d.apps || []).length }
-                Column {
-                    width: parent.width
-                    spacing: 3
-                    Repeater {
-                        model: secDock.d.apps || []
-                        delegate: Rectangle {
-                            id: pr
-                            required property string modelData
-                            required property int index
-                            readonly property var e: DesktopEntries.heuristicLookup(modelData)
-                            readonly property int n: (secDock.d.apps || []).length
-                            width: parent.width; height: 44
-                            topLeftRadius: Look.sq ? 0 : (index === 0 ? 16 : 6); topRightRadius: Look.sq ? 0 : (topLeftRadius)
-                            bottomLeftRadius: Look.sq ? 0 : (index === n - 1 ? 16 : 6); bottomRightRadius: Look.sq ? 0 : (bottomLeftRadius)
-                            color: prm.containsMouse ? pal.cardHi : pal.card
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            MouseArea { id: prm; anchors.fill: parent; hoverEnabled: true }
-                            AppIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 30
-                                name: pr.e ? (pr.e.icon || "") : pr.modelData; keys: [pr.modelData, pr.e ? pr.e.id : ""]
-                                look: ep.dk ? ep.dk.look : "original"; shape: ep.dk ? ep.dk.shape : ""; colors: pal }
-                            Text { x: 46; width: parent.width - 46 - 96; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
-                                text: pr.e ? pr.e.name : pr.modelData; color: pal.fg; font.family: Fonts.main; font.pixelSize: 12 }
-                            Row {
-                                anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
-                                spacing: 0
-                                TinyBtn { sym: ep.dk && ep.dk.vert ? "arrow_upward" : "arrow_back"; glyph: String.fromCodePoint(ep.dk && ep.dk.vert ? 0xF005D : 0xF004D)
-                                    dimmed: pr.index === 0; onPicked: ep.moveApp(pr.index, -1) }
-                                TinyBtn { sym: ep.dk && ep.dk.vert ? "arrow_downward" : "arrow_forward"; glyph: String.fromCodePoint(ep.dk && ep.dk.vert ? 0xF0045 : 0xF0054)
-                                    dimmed: pr.index === pr.n - 1; onPicked: ep.moveApp(pr.index, 1) }
-                                TinyBtn { sym: "close"; glyph: String.fromCodePoint(0xF0156); danger: true; onPicked: ep.unpinApp(pr.modelData) }
-                            }
-                        }
-                    }
-                }
                 // add apps: search them here and pin them with +
                 Rectangle {
                     id: addBox
                     width: parent.width; height: 42; radius: Look.sq ? 0 : (ep.addOpen ? 21 : 14)
                     color: ep.addOpen ? pal.cardHi : (abm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
                     border.width: addField.activeFocus ? 2 : 0; border.color: pal.primary
-                    Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
                     MIcon { x: 13; anchors.verticalCenter: parent.verticalCenter; size: 17; name: ep.addOpen ? "search" : "add_circle"
                         glyph: String.fromCodePoint(ep.addOpen ? 0xF0349 : 0xF0415); color: ep.addOpen ? pal.fg : pal.primary }
                     Text { visible: !ep.addOpen; x: 40; anchors.verticalCenter: parent.verticalCenter; text: Tr.t("Add apps ...")
@@ -813,7 +821,7 @@ Item {
                             color: frm.containsMouse ? pal.card : "transparent"
                             AppIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 26
                                 name: fr.modelData.icon || ""; keys: [fr.modelData.id, fr.modelData.name]
-                                look: ep.dk ? ep.dk.look : "original"; shape: ep.dk ? ep.dk.shape : ""; colors: pal }
+                                look: ep.dk ? ep.dk.look : "original"; cropCircle: ep.iconCfg.crop === "circle"; shape: ep.dk ? ep.dk.shape : ""; colors: pal }
                             Text { x: 42; width: parent.width - 84; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
                                 text: fr.modelData.name; color: pal.fg; font.family: Fonts.main; font.pixelSize: 12 }
                             Rectangle {
@@ -828,6 +836,41 @@ Item {
                         }
                     }
                     Text { visible: ep.found.length === 0; leftPadding: 8; text: Tr.t("No app with that name"); color: pal.dim; font.family: Fonts.main; font.pixelSize: 11 }
+                }
+                Label { text: Tr.t("Pinned apps") + "  ·  " + (secDock.d.apps || []).length }
+                Column {
+                    width: parent.width
+                    spacing: 3
+                    Repeater {
+                        model: secDock.d.apps || []
+                        delegate: Rectangle {
+                            id: pr
+                            required property string modelData
+                            required property int index
+                            readonly property var e: DesktopEntries.heuristicLookup(modelData)
+                            readonly property int n: (secDock.d.apps || []).length
+                            width: parent.width; height: 44
+                            topLeftRadius: Look.sq ? 0 : (index === 0 ? 16 : 6); topRightRadius: Look.sq ? 0 : (topLeftRadius)
+                            bottomLeftRadius: Look.sq ? 0 : (index === n - 1 ? 16 : 6); bottomRightRadius: Look.sq ? 0 : (bottomLeftRadius)
+                            color: prm.containsMouse ? pal.cardHi : pal.card
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(120) } }
+                            MouseArea { id: prm; anchors.fill: parent; hoverEnabled: true }
+                            AppIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 30
+                                name: pr.e ? (pr.e.icon || "") : pr.modelData; keys: [pr.modelData, pr.e ? pr.e.id : ""]
+                                look: ep.dk ? ep.dk.look : "original"; cropCircle: ep.iconCfg.crop === "circle"; shape: ep.dk ? ep.dk.shape : ""; colors: pal }
+                            Text { x: 46; width: parent.width - 46 - 96; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                                text: pr.e ? pr.e.name : pr.modelData; color: pal.fg; font.family: Fonts.main; font.pixelSize: 12 }
+                            Row {
+                                anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                                spacing: 0
+                                TinyBtn { sym: ep.dk && ep.dk.vert ? "arrow_upward" : "arrow_back"; glyph: String.fromCodePoint(ep.dk && ep.dk.vert ? 0xF005D : 0xF004D)
+                                    dimmed: pr.index === 0; onPicked: ep.moveApp(pr.index, -1) }
+                                TinyBtn { sym: ep.dk && ep.dk.vert ? "arrow_downward" : "arrow_forward"; glyph: String.fromCodePoint(ep.dk && ep.dk.vert ? 0xF0045 : 0xF0054)
+                                    dimmed: pr.index === pr.n - 1; onPicked: ep.moveApp(pr.index, 1) }
+                                TinyBtn { sym: "close"; glyph: String.fromCodePoint(0xF0156); danger: true; onPicked: ep.unpinApp(pr.modelData) }
+                            }
+                        }
+                    }
                 }
                 LinkRow { text: Tr.t("More dock settings"); onPicked: ep.settingsPage(14) }
             }
@@ -852,7 +895,7 @@ Item {
                         Repeater {
                             model: ep.samples
                             delegate: AppIcon { size: 40; name: modelData.n; keys: modelData.k; colors: pal
-                                look: ep.dk ? ep.dk.look : "original"; shape: ep.dk ? ep.dk.shape : "" }
+                                look: ep.dk ? ep.dk.look : "original"; cropCircle: ep.iconCfg.crop === "circle"; shape: ep.dk ? ep.dk.shape : "" }
                         }
                     }
                 }
@@ -872,14 +915,14 @@ Item {
                             // the chosen one: an outline, not a fill (its icons' own shapes would melt into it)
                             color: on ? Qt.rgba(0, 0, 0, 0.28) : (ltm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
                             border.width: on ? 2 : 0; border.color: pal.primary
-                            Behavior on radius { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                            Behavior on color { ColorAnimation { duration: 160 } }
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                             Row {
                                 anchors.horizontalCenter: parent.horizontalCenter; y: 10
                                 spacing: 5
                                 Repeater {
                                     model: ep.samples.slice(0, 3)
-                                    delegate: AppIcon { size: 32; name: modelData.n; keys: modelData.k; colors: pal; look: lt.modelData[0]
+                                    delegate: AppIcon { size: 32; name: modelData.n; keys: modelData.k; colors: pal; look: lt.modelData[0]; cropCircle: ep.iconCfg.crop === "circle"
                                         shape: ep.dk && ep.dk.shape !== "" ? ep.dk.shape : (lt.modelData[0] === "themed" || lt.modelData[0] === "filled" || lt.modelData[0] === "mono" ? "circle" : "") }
                                 }
                             }
@@ -908,7 +951,7 @@ Item {
                             width: 48; height: 48; radius: Look.sq ? 0 : (on ? 24 : 14)
                             color: on ? pal.container : (scm.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.05))
                             border.width: on ? 2 : 0; border.color: pal.primary
-                            Behavior on radius { NumberAnimation { duration: 300; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
                             Blob {
                                 visible: sc.modelData !== ""
                                 anchors.centerIn: parent; width: 30; height: 30
@@ -916,13 +959,18 @@ Item {
                                 corner: 0.34
                                 color: sc.on ? pal.primary : pal.dim
                                 rotation: scm.containsMouse ? 25 : 0
-                                Behavior on rotation { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
+                                Behavior on rotation { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(420); easing.type: Easing.OutBack } }
                             }
                             MIcon { visible: sc.modelData === ""; anchors.centerIn: parent; name: "block"; glyph: ""; size: 20; color: sc.on ? pal.primary : pal.dim }
                             MouseArea { id: scm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: ep.setIcons("shape", sc.modelData === "" ? "none" : sc.modelData) }
                         }
                     }
+                }
+                Switchy {
+                    label: Tr.t("Crop icon artwork to a circle")
+                    on: ep.iconCfg.crop === "circle"
+                    onFlipped: function(v) { ep.setIcons("crop", v ? "circle" : "none") }
                 }
                 Label { text: Tr.t("Icon pack") }
                 Column {
@@ -939,7 +987,7 @@ Item {
                             topLeftRadius: Look.sq ? 0 : (index === 0 ? 16 : 6); topRightRadius: Look.sq ? 0 : (topLeftRadius)
                             bottomLeftRadius: Look.sq ? 0 : (index === ep.packs.length ? 16 : 6); bottomRightRadius: Look.sq ? 0 : (bottomLeftRadius)
                             color: on ? pal.container : (pkm.containsMouse ? pal.cardHi : pal.card)
-                            Behavior on color { ColorAnimation { duration: 140 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
                             Row {
                                 x: 10; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 3

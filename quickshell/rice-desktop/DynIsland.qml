@@ -3,6 +3,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pipewire
 import QtQuick
+import QtQuick.Controls as Controls
 
 // The island of the Dynamic bar style: it sits where the clock is and grows into whatever happens right now.
 //   idle    the time (and, while music plays, the cover in your shape and a small moving wave)
@@ -29,7 +30,7 @@ Item {
     readonly property bool dynamic: cfg.island_dynamic !== false
     function on(k) { return dynamic && cfg[k] !== false }
 
-    Instantiator { model: isl.visible && isl.big ? 1 : 0; delegate: QtObject { Component.onCompleted: Player.hold(); Component.onDestruction: Player.release() } }
+    Instantiator { model: isl.visible && isl.cardWant === "media" ? 1 : 0; delegate: QtObject { Component.onCompleted: Player.hold(); Component.onDestruction: Player.release() } }
     readonly property var source: Pipewire.defaultAudioSource
     PwObjectTracker { objects: [isl.source] }
     readonly property bool micMuted: source && source.audio ? source.audio.muted : false
@@ -39,15 +40,14 @@ Item {
     // the card beside the bar: a notification, the info card (today, system) or the player
     property string flash: ""                  // volume | mic | ws (for a moment)
     property bool hoverOpen: false
-    property bool pinned: false                // the player, opened from the info card
     property var note: null                    // the notification it shows
     property bool infoOpen: false
-    property string infoTab: "today"           // today | system
+    property string infoTab: "today"
     readonly property string mode: flash !== "" ? flash : (bar && bar.recOn ? "rec" : "idle")
     readonly property string cardWant: note ? "notif"
-        : (infoOpen ? "info" : ((pinned || hoverOpen) && Player.has && !ghost ? "media" : ""))
+        : (infoOpen ? "info" : (hoverOpen && Player.has && !ghost ? "media" : ""))
     readonly property bool big: cardWant !== ""
-    function show(what, ms) { if (flash !== what) bump.restart(); flash = what; flashT.interval = ms; flashT.restart() }
+    function show(what, ms) { if (flash !== what && Look.motionEnabled) bump.restart(); flash = what; flashT.interval = ms; flashT.restart() }
     // something new in the island: it gives a small squeeze, like a drop landing
     property real squeeze: 0
     SequentialAnimation {
@@ -59,8 +59,8 @@ Item {
     // no island on the bar: only the card shows (the clock or a key asked for it), in the middle of the bar
     property bool ghost: false
     // the cards you opened (not the ones that come and go by themselves): Esc, the desktop or another window close them
-    readonly property bool sticky: big && (infoOpen || pinned)
-    function closeCards() { infoOpen = false; pinned = false; hoverOpen = false }
+    readonly property bool sticky: big && infoOpen
+    function closeCards() { infoOpen = false; hoverOpen = false }
     // Another window taking the focus closes the opened card. Opening the card takes the keyboard, so the window
     // that had it (Settings, a browser) lets it go: that is not "another window" and must not close the card again
     // (it did: with any window open the card closed as soon as it opened).
@@ -75,7 +75,8 @@ Item {
     }
     function openInfo(tab, toggle) {
         if (toggle && infoOpen && infoTab === tab) { infoOpen = false; return }
-        infoTab = tab; pinned = false; hoverOpen = false; infoOpen = true; bump.restart()
+        infoTab = tab; hoverOpen = false; infoOpen = true
+        if (Look.motionEnabled) bump.restart()
         if (!hovering) pinT.restart()
     }
 
@@ -83,8 +84,9 @@ Item {
     Timer { running: true; interval: 2500; onTriggered: isl.ready = true }
     readonly property real vol: bar ? bar.vol : 0
     readonly property bool muted: bar ? bar.muted : false
-    onVolChanged: if (ready && !ghost && on("island_volume")) show("volume", 1600)
-    onMutedChanged: if (ready && !ghost && on("island_volume")) show("volume", 1600)
+    readonly property bool audioOpen: infoOpen && infoTab === "audio"
+    onVolChanged: if (ready && !ghost && !audioOpen && on("island_volume")) show("volume", 1600)
+    onMutedChanged: if (ready && !ghost && !audioOpen && on("island_volume")) show("volume", 1600)
     onMicMutedChanged: if (ready && !ghost && on("island_volume")) show("mic", 1600)
     // the charger: plugged in or out (UPower's "on battery", which also works when a laptop holds its battery
     // below full and so never says "charging")
@@ -95,10 +97,14 @@ Item {
     Connections {
         target: isl.nf
         ignoreUnknownSignals: true
-        function onShowed(n) {
-            if (isl.ghost || !isl.on("island_notifs")) return
-            isl.note = n; bump.restart()
+        function onIslandNotification(n) {
+            if (isl.ghost || !isl.bar || isl.bar.extra) return
+            isl.note = n
+            if (Look.motionEnabled) bump.restart()
             noteRun.stop(); isl.noteLeft = 1; noteRun.duration = isl.noteLife; noteRun.start()
+        }
+        function onIslandTakesChanged() {
+            if (!isl.nf.islandTakes && isl.note) { noteRun.stop(); isl.note = null }
         }
     }
     // rice-dashboard open / island: the info card (the dashboard is the island now)
@@ -224,13 +230,15 @@ Item {
     readonly property real restW: ghost ? 0 : tw
     width: Math.round(restW); height: bh
     // a calm change of width: the modules beside it and the notch move with it, so no bounce here
-    Behavior on width { NumberAnimation { duration: Look.lite ? 180 : 300; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+    Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(Look.lite ? 180 : 300); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
 
     // the card: which one it shows (kept while it closes)
     property string cardMode: "media"
     onCardWantChanged: if (cardWant !== "") cardMode = cardWant
     readonly property real cw: cardMode === "notif" ? 440 : (cardMode === "info" ? 520 : 470)
-    readonly property real ch: cardMode === "notif" ? 96 : (cardMode === "info" ? 318 : 184)
+    readonly property real audioMaxHeight: Math.min(414, (bar && bar.screen ? bar.screen.height : 720) - bh - 36)
+    readonly property real infoHeight: infoTab === "audio" ? Math.min(audioMaxHeight, Math.max(206, audioView.y + 18 + audioLoader.height)) : 318
+    readonly property real ch: cardMode === "notif" ? 96 : (cardMode === "info" ? infoHeight : 184)
     readonly property bool cardShown: card.opacity > 0.01
     readonly property Item cardItem: card          // niri: the bar blurs behind it (NiriBlur)
     // the part of the screen it takes (the bar lets the pointer through everywhere else)
@@ -244,11 +252,11 @@ Item {
     HoverHandler { id: hov }
     onHoveringChanged: {
         if (hovering) { closeT.stop(); pinT.stop(); if (on("island_hover") && !big && !ghost) openT.restart() }
-        else { openT.stop(); closeT.restart(); if (pinned || infoOpen) pinT.restart() }
+        else { openT.stop(); closeT.restart(); if (infoOpen) pinT.restart() }
     }
     Timer { id: openT; interval: 280; onTriggered: isl.hoverOpen = Player.has }
     Timer { id: closeT; interval: 450; onTriggered: isl.hoverOpen = false }
-    Timer { id: pinT; interval: Math.max(2, isl.cfg.island_close || 4) * 1000; onTriggered: { isl.pinned = false; isl.infoOpen = false } }
+    Timer { id: pinT; interval: Math.max(2, isl.cfg.island_close || 4) * 1000; onTriggered: isl.infoOpen = false }
     // the player closes by itself when nothing plays any more
     onPlayingChanged: if (!playing && !hovering) { pinT.restart(); closeT.restart() }
     readonly property bool playing: Player.playing
@@ -265,7 +273,7 @@ Item {
         border.width: 1.5 + 1.5 * Vibe.level
         border.color: isl.pal ? isl.pal.primary : Look.accentHi
         opacity: isl.breathe ? 0.15 + 0.75 * Vibe.level : 0
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(120) } }
         visible: opacity > 0.01
     }
     Rectangle {
@@ -463,7 +471,7 @@ Item {
                     }
                     Blob { anchors.fill: parent; kind: Look.shape; scale: 0.85 + 0.15 * chgFace.pop
                         color: chgFace.on ? chgFace.green : (isl.pal ? isl.pal.container : "#333")
-                        Behavior on color { ColorAnimation { duration: 300 } } }
+                        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(300) } } }
                     MIcon { anchors.centerIn: parent; size: 16; filled: true; glyph: ""
                         name: chgFace.on ? "bolt" : (chgFace.pct <= 15 ? "battery_alert" : "battery_full")
                         scale: chgFace.pop; rotation: (1 - chgFace.pop) * (chgFace.on ? -40 : 25)
@@ -480,7 +488,7 @@ Item {
                         Rectangle {
                             width: Math.max(height, parent.width * chgFace.fillV); height: parent.height; radius: Look.sq ? 0 : (2.5); clip: true
                             color: chgFace.tone
-                            Behavior on color { ColorAnimation { duration: 300 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(300) } }
                             // a light that runs along the bar while it charges
                             Rectangle {
                                 visible: chgFace.on && chgFace.act
@@ -530,12 +538,12 @@ Item {
         property real t: isl.big ? 1 : 0
         onTChanged: if (t < 0.01 && !isl.big) isl.cardMode = ""
         // slow and soft on the way in, quicker on the way out
-        Behavior on t { NumberAnimation { duration: isl.big ? (Look.lite ? 340 : 620) : 280
+        Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(isl.big ? (Look.lite ? 340 : 620) : 280)
             easing.type: isl.big ? Easing.OutBack : Easing.InOutCubic; easing.overshoot: Look.lite ? 0 : 0.9 } }
         property real cwA: isl.cw
         property real chA: isl.ch
-        Behavior on cwA { SpringAnimation { spring: 2.4; damping: 0.36; epsilon: 0.4 } }
-        Behavior on chA { SpringAnimation { spring: 2.4; damping: 0.36; epsilon: 0.4 } }
+        Behavior on cwA { enabled: Look.motionEnabled; SpringAnimation { spring: 2.4; damping: 0.36; epsilon: 0.4 } }
+        Behavior on chA { enabled: Look.motionEnabled; SpringAnimation { spring: 2.4; damping: 0.36; epsilon: 0.4 } }
         readonly property real tc: Math.max(0, t)
         width: Math.max(isl.bh, isl.width + (cwA - isl.width) * tc)
         height: Math.max(isl.bh * 0.6, isl.bh + (chA - isl.bh) * tc)
@@ -554,7 +562,7 @@ Item {
         Rectangle {
             anchors.fill: parent; radius: Look.sq ? 0 : (parent.radius)
             opacity: isl.cardMode === "media" ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
+            Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300) } }
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: isl.pal ? Qt.rgba(isl.pal.primary.r, isl.pal.primary.g, isl.pal.primary.b, 0.2) : "transparent" }
@@ -563,10 +571,10 @@ Item {
         }
 
 
-        // ---------- the info card: today (calendar, weather, the day) and system (CPU, GPU, RAM, disk) ----------
+        // ---------- the tabbed card ----------
         Face {
             id: fInfo
-            name: "info"; inCard: true; width: 520; height: 318
+            name: "info"; inCard: true; width: 520; height: isl.infoHeight
             readonly property var pp: isl.pal
             // tabs: a pill of your key color slides under the one that is open
             Item {
@@ -576,11 +584,11 @@ Item {
                 Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (height / 2); color: fInfo.pp ? fInfo.pp.card : "#222" }
                 Rectangle {
                     id: tabPill
-                    readonly property var cur: isl.infoTab === "system" ? tSys : (isl.infoTab === "about" ? tAbout : tToday)
+                    readonly property Item cur: isl.infoTab === "audio" ? tAudio : (isl.infoTab === "system" ? tSys : (isl.infoTab === "about" ? tAbout : tToday))
                     x: 4 + cur.x; y: 4; width: cur.width; height: parent.height - 8; radius: Look.sq ? 0 : (height / 2)
                     color: fInfo.pp ? fInfo.pp.primary : "white"
-                    Behavior on x { SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.3 } }
-                    Behavior on width { SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.3 } }
+                    Behavior on x { enabled: Look.motionEnabled; SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.3 } }
+                    Behavior on width { enabled: Look.motionEnabled; SpringAnimation { spring: 4; damping: 0.4; epsilon: 0.3 } }
                 }
                 Row {
                     id: tabRow
@@ -588,8 +596,29 @@ Item {
                     Tab { id: tToday; label: Tr.t("Today"); icon: "calendar_today"; on: isl.infoTab === "today"; onHit: isl.infoTab = "today" }
                     Tab { id: tSys; label: Tr.t("System"); icon: "memory"; on: isl.infoTab === "system"; onHit: isl.infoTab = "system" }
                     Tab { id: tAbout; label: Tr.t("About"); icon: "info"; on: isl.infoTab === "about"; onHit: isl.infoTab = "about" }
-                    Tab { visible: Player.has; label: Tr.t("Music"); icon: "music_note"; on: false
-                        onHit: { isl.infoOpen = false; isl.pinned = true; if (!isl.hovering) pinT.restart() } }
+                    Tab { id: tAudio; label: Tr.t("Audio"); icon: "graphic_eq"; on: isl.infoTab === "audio"; onHit: isl.infoTab = "audio" }
+                }
+            }
+
+            Flickable {
+                id: audioView
+                x: 26; y: 66; width: parent.width - 48; height: parent.height - y - 14
+                visible: isl.infoTab === "audio"
+                contentHeight: audioLoader.height
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                Controls.ScrollBar.vertical: Controls.ScrollBar { }
+                onVisibleChanged: if (!visible) contentY = 0
+
+                Loader {
+                    id: audioLoader
+                    width: audioView.width - 8
+                    active: (fInfo.act || fInfo.visible) && isl.infoTab === "audio"
+                    sourceComponent: Column {
+                        spacing: 8
+                        AudioPlayer { width: parent.width; pal: fInfo.pp }
+                        AudioMixer { width: parent.width; pal: fInfo.pp }
+                    }
                 }
             }
 
@@ -599,8 +628,8 @@ Item {
                 x: 0; y: 62; width: parent.width; height: parent.height - 62
                 opacity: isl.infoTab === "today" ? 1 : 0
                 visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: 220 } }
-                transform: Translate { x: isl.infoTab === "today" ? 0 : -24; Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
+                Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220) } }
+                transform: Translate { x: isl.infoTab === "today" ? 0 : -24; Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
                 property var now: new Date()
                 Timer { interval: 30000; running: fInfo.act; repeat: true; triggeredOnStart: true; onTriggered: today.now = new Date() }
                 // left: the day and the weather
@@ -681,8 +710,8 @@ Item {
                 x: 0; y: 62; width: parent.width; height: parent.height - 62
                 opacity: isl.infoTab === "about" ? 1 : 0
                 visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: 220 } }
-                transform: Translate { x: isl.infoTab === "about" ? 0 : 24; Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
+                Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220) } }
+                transform: Translate { x: isl.infoTab === "about" ? 0 : 24; Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
                 // the system: its logo in your shape, its name
                 Item {
                     id: osIc
@@ -704,7 +733,7 @@ Item {
                 Rectangle {
                     x: 24; y: 124; width: parent.width - 48; height: 104; radius: Look.sq ? 0 : (24)
                     color: isl.up.update ? (fInfo.pp ? fInfo.pp.container : "#333") : (fInfo.pp ? fInfo.pp.card : "#222")
-                    Behavior on color { ColorAnimation { duration: 260 } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(260) } }
                     Item { id: upIc; x: 18; anchors.verticalCenter: parent.verticalCenter; width: 48; height: 48
                         Blob { id: upBlob; anchors.fill: parent; kind: isl.up.update ? Look.shape : "circle"; color: fInfo.pp ? (isl.up.update ? fInfo.pp.primary : fInfo.pp.cardHi) : "#444"
                             RotationAnimator on rotation { from: 0; to: 360; duration: 2400; loops: Animation.Infinite; running: isl.checking && ab.visible
@@ -733,7 +762,7 @@ Item {
                         id: upBtn
                         anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                         width: ubt.implicitWidth + 36; height: 42; radius: Look.sq ? 0 : (ubm.pressed ? 14 : 21)
-                        Behavior on radius { NumberAnimation { duration: 200 } }
+                        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
                         color: isl.up.update ? (fInfo.pp ? fInfo.pp.primary : "white") : (fInfo.pp ? fInfo.pp.cardHi : "#444")
                         Text { id: ubt; anchors.centerIn: parent; text: isl.up.update ? Tr.t("Update now") : Tr.t("Check")
                             color: isl.up.update ? (fInfo.pp ? fInfo.pp.inkPrimary : "black") : (fInfo.pp ? fInfo.pp.fg : "white")
@@ -753,8 +782,8 @@ Item {
                 x: 0; y: 62; width: parent.width; height: parent.height - 62
                 opacity: isl.infoTab === "system" ? 1 : 0
                 visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: 220 } }
-                transform: Translate { x: isl.infoTab === "system" ? 0 : 24; Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
+                Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220) } }
+                transform: Translate { x: isl.infoTab === "system" ? 0 : 24; Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } } }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter; y: 6
                     spacing: 26
@@ -851,7 +880,7 @@ Item {
                     width: 40; height: 40; anchors.verticalCenter: parent.verticalCenter
                     Blob { anchors.fill: parent; kind: Player.playing ? Look.shape : "circle"; color: isl.pal ? isl.pal.primary : "white"
                         scale: pm.pressed ? 0.86 : (pm.containsMouse ? 1.06 : 1)
-                        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                        Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutBack } }
                         SlowSpin { turn: 360; period: 12000; running: Player.playing && isl.big && isl.cardMode === "media" && !Look.lite } }
                     MIcon { anchors.centerIn: parent; size: 20; filled: true; name: Player.playing ? "pause" : "play_arrow"; glyph: ""
                         color: isl.pal ? isl.pal.inkPrimary : "black" }
@@ -859,9 +888,12 @@ Item {
                 }
                 Btn { icon: "skip_next"; onHit: Player.next() }
             }
-            MouseArea { x: parent.width - 40; y: parent.height - 40; width: 30; height: 30; cursorShape: Qt.PointingHandCursor
-                visible: isl.pinned; onClicked: isl.pinned = false
-                MIcon { anchors.centerIn: parent; size: 16; name: "keyboard_arrow_up"; glyph: ""; color: isl.pal ? isl.pal.dim : "#aaa"; rotation: isl.down ? 0 : 180 } }
+            Btn {
+                x: parent.width - width - 14; y: 136
+                icon: "graphic_eq"
+                Accessible.name: Tr.t("Audio")
+                onHit: isl.openInfo("audio", false)
+            }
         }
     }
 
@@ -879,10 +911,10 @@ Item {
         visible: opacity > 0.01
         enabled: act
         // the old face leaves first, then the new one comes in (they never show on top of each other)
-        Behavior on opacity { SequentialAnimation {
-            PauseAnimation { duration: fc.act ? 20 : 0 }
-            NumberAnimation { target: fc; property: "opacity"; duration: fc.act ? 170 : 60; easing.type: Easing.Linear } } }
-        Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } }
+        Behavior on opacity { enabled: Look.motionEnabled; SequentialAnimation {
+            PauseAnimation { duration: fc.act ? Look.motionDuration(20) : 0 }
+            NumberAnimation { target: fc; property: "opacity"; duration: Look.motionDuration(fc.act ? 170 : 60); easing.type: Easing.Linear } } }
+        Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(300); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel } }
     }
     // a small equalizer: round bars in your key color that bounce while music plays
     component Eq: Row {
@@ -900,7 +932,7 @@ Item {
                 property real lv: 0.4
                 height: Math.max(4, eq.h * lv)
                 SequentialAnimation on lv {
-                    running: eq.go && eq.visible && !Look.lite; loops: Animation.Infinite
+                    running: eq.go && eq.visible && Look.motionEnabled && !Look.lite; loops: Animation.Infinite
                     NumberAnimation { to: 1.0; duration: 260 + index * 70; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 0.3 + (index % 2) * 0.15; duration: 300 + index * 50; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 0.75; duration: 220 + index * 90; easing.type: Easing.InOutSine }
@@ -921,7 +953,7 @@ Item {
                 color: tb.on ? (isl.pal ? isl.pal.inkPrimary : "black") : (isl.pal ? isl.pal.fg : "white") }
             Text { anchors.verticalCenter: parent.verticalCenter; text: tb.label; font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.Medium
                 color: tb.on ? (isl.pal ? isl.pal.inkPrimary : "black") : (isl.pal ? isl.pal.fg : "white")
-                Behavior on color { ColorAnimation { duration: 200 } } } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(200) } } } }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tb.hit() }
     }
     // a wavy ring with a number in the middle (System)
@@ -933,7 +965,7 @@ Item {
         property string sub: ""
         property bool none: false
         width: 120; height: 150
-        Behavior on value { NumberAnimation { duration: 600; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+        Behavior on value { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(600); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
         Item {
             width: 104; height: 104; anchors.horizontalCenter: parent.horizontalCenter
             WavyArc { anchors.fill: parent; value: rg.none ? 0 : rg.value; moving: true; thick: Math.max(4, Look.waveThick)
@@ -954,7 +986,7 @@ Item {
         signal hit()
         width: 34; height: 34
         Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (width / 2); color: isl.pal ? isl.pal.fg : "white"; opacity: bm.containsMouse ? 0.1 : 0
-            Behavior on opacity { NumberAnimation { duration: 140 } } }
+            Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140) } } }
         MIcon { anchors.centerIn: parent; size: 20; filled: true; name: bt.icon; glyph: ""; color: isl.pal ? isl.pal.fg : "white" }
         MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bt.hit() }
     }

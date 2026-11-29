@@ -2,7 +2,7 @@
 # Open the Wi-Fi menu under the bar. rice-wifi [X [Y]]: X is where on the screen the icon is (pixels from the left);
 # Y: how far down it is, for a bar on the left or right edge (the menu opens beside it).
 # Without the DarkShadow bar running it falls back to the old nmtui window.
-if pgrep -f "quickshell/rice-desktop" >/dev/null 2>&1; then
+if [[ $(qs list -p "$HOME/.config/quickshell/rice-desktop" 2>/dev/null) == "Instance "* ]]; then
   mkdir -p "$HOME/.cache/rice"
   printf '%s %s\n' "$(date +%s.%N)" "${1:-0} ${2:-}" >"$HOME/.cache/rice/wifi-open"
 else

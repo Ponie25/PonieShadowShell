@@ -18,7 +18,7 @@ PanelWindow {
     property bool showSource: false
     property bool copied: false
     property real t: 0
-    Behavior on t { NumberAnimation { duration: sr.open ? 320 : 180; easing.type: Easing.OutCubic } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(sr.open ? 320 : 180); easing.type: Easing.OutCubic } }
     onOpenChanged: t = open ? 1 : 0
 
     NPal { id: pal; theme: "shell"; alpha: 0.94 }
@@ -59,7 +59,7 @@ PanelWindow {
     WlrLayershell.namespace: "rice-snip-result"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { item: card }
-    NiriBlur { win: sr; items: [card]; radius: Look.sq ? 0 : (card.radius); on: sr.open && sr.t > 0.95 }
+    NiriBlur { win: sr; items: [card]; radius: Look.sq ? 0 : (card.radius); on: sr.open && sr.t > 0.95; followTransforms: true }
 
     component Btn: Rectangle {
         id: b
@@ -69,7 +69,7 @@ PanelWindow {
         height: 36; radius: Look.sq ? 0 : (18)
         width: bt.implicitWidth + 28
         color: filled ? (bm.containsMouse ? Qt.lighter(pal.primary, 1.06) : pal.primary) : (bm.containsMouse ? pal.cardHi : pal.card)
-        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
         Text { id: bt; anchors.centerIn: parent; text: b.label; color: b.filled ? pal.inkPrimary : pal.fg
             font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.DemiBold }
         MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: b.clicked() }

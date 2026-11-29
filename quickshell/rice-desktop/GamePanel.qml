@@ -15,7 +15,7 @@ PanelWindow {
     property real t: 0
     // t runs evenly in time; the panel and each part ease on their own (quick start, long soft landing, like
     // Material 3's emphasized-decelerate), one after another from the top. Closing is a short accelerating fade.
-    Behavior on t { NumberAnimation { duration: gp.open ? 760 : 260; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(gp.open ? 760 : 260); easing.type: Easing.Linear } }
     function ease(p) { return 1 - Math.pow(1 - p, 4) }
     readonly property real et: ease(t)
     function stg(i) { return ease(Math.max(0, Math.min(1, (gp.t - 0.08 - i * 0.04) / 0.6))) }   // i up to 8
@@ -140,9 +140,9 @@ PanelWindow {
     // ---------- the window ----------
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind it (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: gp; items: [panel]; radius: Look.sq ? 0 : (panel.radius); on: gp.open && gp.et > 0.94 && gp.blurOn }
+    NiriBlur { win: gp; items: [panel]; radius: Look.sq ? 0 : (panel.radius); on: gp.open && gp.et > 0.94 && gp.blurOn; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -168,7 +168,7 @@ PanelWindow {
             anchors.fill: parent
             property real vv: g.na ? 0 : g.v
             property real ph: 0
-            Behavior on vv { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+            Behavior on vv { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(600); easing.type: Easing.OutCubic } }
             Timer { interval: 33; repeat: true; running: gp.open && !Look.lite && !g.na; onTriggered: rc.ph = (Date.now() % 2000) / 2000 * Math.PI * 2 }  // ~30 a second (V4.84)
             onVvChanged: requestPaint(); onPhChanged: requestPaint()
             renderStrategy: Canvas.Cooperative
@@ -214,9 +214,9 @@ PanelWindow {
         radius: Look.sq ? 0 : (pm.pressed ? 14 : (on ? 16 : 23))
         color: on ? onColor : (pm.containsMouse ? gp.cardHi : gp.card)
         scale: pm.pressed ? 0.92 : 1
-        Behavior on radius { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-        Behavior on color { ColorAnimation { duration: 160 } }
-        Behavior on scale { NumberAnimation { duration: 120 } }
+        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutBack; easing.overshoot: 2 } }
+        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
+        Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(120) } }
         MIcon { anchors.centerIn: parent; size: 19; name: pb.icon; glyph: pb.glyph; color: pb.on ? gp.inkPrimary : gp.fg }
         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pb.clicked() }
     }
@@ -249,7 +249,7 @@ PanelWindow {
             anchors.fill: parent; radius: Look.sq ? 0 : (22); color: gp.card
             clip: true
             Rectangle { width: Math.max(44, parent.width * ln.v); height: parent.height; radius: Look.sq ? 0 : (22); color: gp.primary
-                Behavior on width { enabled: !lm.pressed; NumberAnimation { duration: 160 } } }
+                Behavior on width { enabled: Look.motionEnabled && !lm.pressed; NumberAnimation { duration: Look.motionDuration(160) } } }
             MIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; size: 18; name: ln.icon; glyph: ln.glyph; color: gp.inkPrimary }
             Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                 text: Math.round(ln.v * 100) + "%"; color: ln.v > 0.85 ? gp.inkPrimary : gp.fg; font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.Medium }
@@ -356,14 +356,14 @@ PanelWindow {
                         width: body.width - 3 * 46 - 3 * 8; height: 46
                         radius: Look.sq ? 0 : (rm.pressed ? 14 : 23)
                         color: gp.recording ? Qt.rgba(1, 0.35, 0.35, 0.22) : (rm.containsMouse ? gp.cardHi : gp.card)
-                        Behavior on color { ColorAnimation { duration: 160 } }
-                        Behavior on radius { NumberAnimation { duration: 200 } }
+                        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
+                        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
                         Row {
                             anchors.centerIn: parent; spacing: 10
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 14; height: 14; radius: Look.sq ? 0 : (gp.recording ? 3 : 7); color: "#ff5c5c"
-                                Behavior on radius { NumberAnimation { duration: 200 } }
+                                Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
                             }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: gp.recording ? gp.recTime : Tr.t("Record")
                                 color: gp.fg; font.family: Fonts.numbers; font.pixelSize: 14; font.weight: Font.Medium }
@@ -411,8 +411,8 @@ PanelWindow {
                                     width: (perf.width - 8) / 3; height: 38
                                     radius: Look.sq ? 0 : (on ? 19 : 10)
                                     color: on ? gp.primary : (pm2.containsMouse ? gp.cardHi : Qt.rgba(1, 1, 1, 0.04))
-                                    Behavior on radius { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                                    Behavior on color { ColorAnimation { duration: 160 } }
+                                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(240); easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                                     Row {
                                         anchors.centerIn: parent; spacing: 5
                                         MIcon { size: 15; name: modelData.i; glyph: modelData.g; color: parent.parent.on ? gp.inkPrimary : gp.fg; anchors.verticalCenter: parent.verticalCenter }
@@ -432,7 +432,7 @@ PanelWindow {
                     readonly property bool on: gp.fx.gaming === true
                     width: parent.width; height: 56; radius: Look.sq ? 0 : (22)
                     color: on ? gp.container : (gm.containsMouse ? gp.cardHi : gp.card)
-                    Behavior on color { ColorAnimation { duration: 160 } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                     MIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "sports_esports"; glyph: ""; color: parent.on ? gp.primary : gp.fg; filled: parent.on }
                     Column { x: 48; anchors.verticalCenter: parent.verticalCenter
                         Text { text: Tr.t("Gaming mode"); color: gp.fg; font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.Medium }

@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "key": "brightness",
+      "size": "4x1"
+    },
+    {
+      "key": "volume",
+      "size": "2x1"
+    },
+    {
+      "key": "mic",
+      "size": "2x1"
+    },
+    {
+      "key": "wifi",
+      "size": "2x1"
+    },
+    {
+      "key": "bluetooth",
+      "size": "2x1"
+    },
+    {
+      "key": "dnd",
+      "size": "1x1"
+    },
+    {
+      "key": "airplane",
+      "size": "1x1"
+    },
+    {
+      "key": "output",
+      "size": "2x2"
+    },
+    {
+      "key": "record",
+      "size": "1x1"
+    },
+    {
+      "key": "screenshot",
+      "size": "1x1"
+    },
+    {
+      "key": "nightlight",
+      "size": "1x1"
+    },
+    {
+      "key": "awake",
+      "size": "1x1"
+    },
+    {
+      "key": "profile",
+      "size": "1x1"
+    },
+    {
+      "key": "media",
+      "size": "4x2"
+    },
+    {
+      "key": "terminal",
+      "size": "1x1"
+    }
+  ]
+}

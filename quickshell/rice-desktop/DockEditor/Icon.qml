@@ -1,0 +1,1 @@
+../../rice-settings/Icon.qml

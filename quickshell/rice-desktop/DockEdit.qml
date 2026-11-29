@@ -22,10 +22,16 @@ PanelWindow {
     property real t: 0
     NumberAnimation { id: tA; target: de; property: "t" }
     // it grows only once the window is on the screen (it started before, so it simply popped up)
-    Timer { id: goT; interval: 34; onTriggered: { tA.stop(); tA.from = de.t; tA.to = 1; tA.duration = 460; tA.easing.type = Easing.OutCubic; tA.start() } }
+    Timer { id: goT; interval: 34; onTriggered: { tA.stop(); tA.from = de.t; tA.to = 1; tA.duration = Look.motionDuration(460); tA.easing.type = Easing.OutCubic; tA.start() } }
     onOpenChanged: {
+        if (!Look.motionEnabled) {
+            goT.stop()
+            tA.stop()
+            t = open ? 1 : 0
+            return
+        }
         if (open) { goT.restart(); return }
-        goT.stop(); tA.stop(); tA.from = t; tA.to = 0; tA.duration = 170; tA.easing.type = Easing.InCubic; tA.start()
+        goT.stop(); tA.stop(); tA.from = t; tA.to = 0; tA.duration = Look.motionDuration(170); tA.easing.type = Easing.InCubic; tA.start()
     }
     // row i comes in after the ones nearer the dock (the menu grows away from it)
     function stg(i) { const k = fromBottom ? 10 - i : i; return Math.max(0, Math.min(1, (t - 0.08 - k * 0.04) / 0.5)) }
@@ -44,7 +50,7 @@ PanelWindow {
     function edit(sec) { close(); dock.editDock(sec) }
 
     NPal { id: pal; theme: "shell"; alpha: 0.96 }
-    readonly property var dc: dock ? dock.dc : ({})
+    readonly property var dc: dock ? dock.config : ({})
     readonly property bool vert: dock ? dock.vert : false
 
     visible: open || t > 0.02
@@ -54,7 +60,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "rice-dock-edit"
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-    NiriBlur { win: de; items: [menu]; radius: Look.sq ? 0 : (24); on: de.open && de.t > 0.94 }
+    NiriBlur { win: de; items: [menu]; radius: Look.sq ? 0 : (24); on: de.open && de.t > 0.94; followTransforms: true }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: de.close() }
     Item { focus: de.open; Keys.onEscapePressed: de.close() }
 

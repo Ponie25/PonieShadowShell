@@ -29,7 +29,7 @@ COLORS = {"visualizer": ["accent", "gradient", "rainbow", "mono"]}
 FONTS = {"default": "", "bebas": "Bebas Neue", "orbitron": "Orbitron", "outfit": "Outfit",
          "grotesk": "Space Grotesk", "unbounded": "Unbounded", "shoulders": "Big Shoulders Display"}
 THEMES = ["shadow", "google", "outline"]
-DOCK_STYLES = ["floating", "pills", "full"]
+DOCK_STYLES = ["floating", "pills", "full", "minimal", "groups"]
 # the shapes an app can sit on in the dock ("" = none: the icon alone)
 # V4.92: the modules of the dock (Edit mode > Dock > Modules), like the icons of a phone's status bar
 # V4.94: "apps" is where your apps are in that row, "pin" the keep-it-out pin, "launcher" the all-apps button
@@ -58,16 +58,17 @@ DEFAULTS = {
     "clock": {"enabled": True, "onlyLocked": False, "placement": "draggable", "style": "expressive", "font": "outfit"},   # the only widget at first: in the middle
     "dock": {"enabled": False, "position": "bottom", "background": True, "hover": True, "pinnedStartup": False,
              "media": True, "nowText": True, "pinButton": True, "appsButton": True, "tint": False, "shade": True, "appMenu": True,
-             "opacity": 0.78, "blur": True, "reserve": True,
+             "opacity": 0.78, "groupOpacity": None, "minimalOpacity": 0.95, "minimalBackground": False,
+             "blur": True, "reserve": True,
              # V4.87: the dock's look (its editor: right click on the dock > Edit dock)
              "style": "floating", "iconSize": 34, "gap": 6, "iconShape": "",
              # V4.92: its modules and the magnifying under the pointer (0 = off .. 100 % bigger)
-             "mods": ["music"], "magnify": 0,
+             "mods": ["music"], "magnify": 0, "pillGroups": None,
              # only apps that are installed: a pin on a missing app is an entry that cannot start (PR #26)
              "apps": ([x for x in ["kitty", "org.gnome.Nautilus", "firefox", "spotify", "discord", "steam"] if desktop_id(x)])},
     "lock": {"toolbars": False, "widgets": False, "media": False},
     # the icon pack: a folder name in the icon folders ("" = the system's icon theme)
-    "icons": {"look": "auto", "shape": "auto", "theme": ""},
+    "icons": {"look": "auto", "shape": "auto", "theme": "", "crop": "none"},
     # the game bar (SUPER + G, Settings > Gaming): how see-through it is and the blur behind it
     "gamebar": {"opacity": 0.9, "blur": True},
     "widgetBlur": True,
@@ -323,23 +324,59 @@ def main(a):
             l = None
         if not isinstance(l, list):
             die("dock-apps JSON-LIST")
-        c["dock"]["apps"] = [str(x) for x in l if str(x).strip()][:24]
+        c["dock"]["apps"] = list(dict.fromkeys(str(x) for x in l if str(x).strip()))[:24]
     elif cmd in ("dock-pin", "dock-unpin"):
         if len(a) < 3:
             die(cmd + " APP-ID")
-        apps = [x for x in c["dock"].get("apps", []) if x != a[2]]
-        if cmd == "dock-pin":
-            apps.append(a[2])
+        apps = c["dock"]["apps"]
+        if cmd == "dock-pin" and a[2] not in apps:
+            apps = apps + [a[2]]
+        elif cmd == "dock-unpin":
+            apps = [app for app in apps if app != a[2]]
         c["dock"]["apps"] = apps[:24]
+    elif cmd == "dock-layout":
+        value = a[2] if len(a) > 2 else ""
+        if value == "auto":
+            c["dock"]["pillGroups"] = None
+        else:
+            try:
+                groups = json.loads(value)
+            except ValueError:
+                groups = None
+            if not isinstance(groups, list) or any(not isinstance(group, list) for group in groups):
+                die("dock-layout: JSON array of pills, or auto")
+            seen = set()
+            cleaned = []
+            for group in groups:
+                pill = []
+                for key in group:
+                    if not isinstance(key, str) or len(key) > 516:
+                        die("dock-layout: invalid item")
+                    if not (key.startswith("app:") and key[4:].strip()
+                            or key.startswith("mod:") and key[4:] in DOCK_MODS and key != "mod:apps"):
+                        die("dock-layout: invalid item")
+                    if key not in seen:
+                        pill.append(key)
+                        seen.add(key)
+                if pill:
+                    cleaned.append(pill)
+            c["dock"]["pillGroups"] = cleaned
     elif cmd in ("dock", "lock"):
-        if len(a) < 4 or a[2] not in c[cmd] or a[2] == "apps":
-            die("%s KEY on|off (keys: %s)" % (cmd, ", ".join(k for k in c[cmd] if k != "apps")))
+        if len(a) < 4 or a[2] not in c[cmd] or a[2] in ("apps", "pillGroups"):
+            die("%s KEY on|off (keys: %s)" % (cmd, ", ".join(k for k in c[cmd] if k not in ("apps", "pillGroups"))))
         if cmd == "dock" and a[2] == "position":
             if a[3] not in ("bottom", "top", "left", "right"):
                 die("dock position: bottom|left|right")
             c["dock"]["position"] = "bottom" if a[3] == "top" else a[3]   # the top belongs to the bar
-        elif cmd == "dock" and a[2] == "opacity":
-            c["dock"]["opacity"] = round(max(0.2, min(1.0, float(a[3]))), 2)
+        elif cmd == "dock" and a[2] in ("opacity", "groupOpacity", "minimalOpacity"):
+            if a[2] == "groupOpacity" and a[3] == "auto":
+                c["dock"][a[2]] = None
+            else:
+                try:
+                    value = float(a[3])
+                except ValueError:
+                    die("dock %s: a number from 0.2 to 1" % a[2])
+                c["dock"][a[2]] = round(max(0.2, min(1.0, value)), 2)
         elif cmd == "dock" and a[2] == "style":
             if a[3] not in DOCK_STYLES:
                 die("dock style: " + "|".join(DOCK_STYLES))
@@ -371,13 +408,15 @@ def main(a):
             c[cmd][a[2]] = tobool(a[3])
     elif cmd == "icons":
         # icons look auto|original|tinted|grey|themed|filled|mono | icons shape auto|none|squircle|... | icons theme NAME|none
-        if len(a) < 4 or a[2] not in ("look", "shape", "theme"):
-            die("icons look %s | shape %s | theme NAME|none" % ("|".join(ICON_LOOKS), "|".join(ICON_SHAPES)))
+        if len(a) < 4 or a[2] not in ("look", "shape", "theme", "crop"):
+            die("icons look %s | shape %s | theme NAME|none | crop none|circle" % ("|".join(ICON_LOOKS), "|".join(ICON_SHAPES)))
         v = a[3]
         if a[2] == "look" and v not in ICON_LOOKS:
             die("icons look: " + "|".join(ICON_LOOKS))
         if a[2] == "shape" and v not in ICON_SHAPES:
             die("icons shape: " + "|".join(ICON_SHAPES))
+        if a[2] == "crop" and v not in ("none", "circle"):
+            die("icons crop: none|circle")
         if a[2] == "theme":
             v = "" if v in ("none", "system", "") else v
             if v and (len(v) > 80 or "/" in v or v.startswith(".") or not all(ch.isalnum() or ch in "._+- " for ch in v)):
@@ -469,7 +508,7 @@ def main(a):
         lock_conf(c)
     if cmd == "dock" and a[2] == "blur" or cmd in ("dock-blur", "widgets-blur") or (cmd == "gamebar" and a[2] == "blur"):
         dock_blur(c)
-    elif cmd not in ("pos", "geom", "wset", "edit", "reset-widget", "widgets-theme", "widgets-adapt", "widgets-opacity", "widgets-fps", "dock-apps", "dock-pin", "dock-unpin", "gamebar", "icons"):
+    elif cmd not in ("pos", "geom", "wset", "edit", "reset-widget", "widgets-theme", "widgets-adapt", "widgets-opacity", "widgets-fps", "dock-apps", "dock-pin", "dock-unpin", "dock-layout", "gamebar", "icons"):
         ensure_shell()
     elif cmd == "edit" and c["editing"]:
         ensure_shell()

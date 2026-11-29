@@ -1,0 +1,1 @@
+../rice-desktop/DockLayout.js

@@ -14,7 +14,7 @@ PanelWindow {
     property real t: 0
     // t runs evenly; the menu eases on its own: it grows out of the bar (quick start, soft landing) and
     // folds back up quickly when it closes
-    Behavior on t { NumberAnimation { duration: pw.open ? 520 : 200; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(pw.open ? 520 : 200); easing.type: Easing.Linear } }
     readonly property real et: 1 - Math.pow(1 - t, 4)
     onOpenChanged: t = open ? 1 : 0
 
@@ -70,9 +70,9 @@ PanelWindow {
 
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind the card (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: pw; items: [card]; radius: Look.sq ? 0 : (card.radius); on: pw.open && pw.et > 0.94 }
+    NiriBlur { win: pw; items: [card]; radius: Look.sq ? 0 : (card.radius); on: pw.open && pw.et > 0.94; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -128,7 +128,7 @@ PanelWindow {
                     Rectangle {
                         anchors.fill: parent; anchors.topMargin: 2; anchors.bottomMargin: 2; radius: Look.sq ? 0 : (13)
                         color: row.hot ? (row.danger ? Qt.rgba(1, 0.42, 0.42, 0.22) : Qt.rgba(1, 1, 1, 0.14)) : (rm.containsMouse ? (row.red ? Qt.rgba(1, 0.42, 0.42, 0.14) : Qt.rgba(1, 1, 1, 0.07)) : "transparent")
-                        Behavior on color { ColorAnimation { duration: 140 } }
+                        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
                     }
                     MIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; size: 19; name: modelData.icon; glyph: String.fromCodePoint(modelData.glyph)
                         color: (row.hot && row.danger) || row.red ? "#ff8a8a" : pw.fg }

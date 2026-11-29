@@ -216,6 +216,28 @@ ShellRoot {
     Binding { target: Look; property: "flat"; value: root.flatFile || root.minSolid }
     FileView { id: liteF; path: root.home + "/.cache/rice/lite"; printErrors: false; watchChanges: true
         onFileChanged: reload(); onLoaded: if (!Look.lite) Look.lite = true; onLoadFailed: if (Look.lite) Look.lite = false }
+    Trigger {
+        path: Wm.niri ? root.home + "/.config/niri/config.kdl" : ""
+        every: 10000
+        onContent: panelMotionRefresh.restart()
+    }
+    Timer {
+        id: panelMotionRefresh
+        interval: 60
+        onTriggered: {
+            if (panelMotionProc.running) restart()
+            else panelMotionProc.running = true
+        }
+    }
+    Process {
+        id: panelMotionProc
+        command: [root.home + "/.local/bin/rice-niri", "panel-motion"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { Look.panelMotion = JSON.parse(text) } catch (_) { }
+            }
+        }
+    }
     // V4.92: the theme color is taken the moment the new wallpaper's colors are written (it was read every 10 s with
     // the rest, so the colors came long after the wallpaper); it flows in (Look.qml)
     function setAccent(ac) {
@@ -295,12 +317,10 @@ ShellRoot {
         every: 4000
         onContent: function(t) {
             let j = {}
-            try { j = t.trim() !== "" ? JSON.parse(t) : {} } catch (e) { j = {} }
-            Look.wavy = j.wavy !== false
+            try { j = t.trim() !== "" ? JSON.parse(t) || {} : {} } catch (e) { j = {} }
+            Look.applyComponents(j)
             // the language from Settings > System > Languages
             Tr.lang = (typeof j.lang === "string" && /^[a-zA-Z-]{2,6}$/.test(j.lang)) ? j.lang : "en"
-            if (typeof j.accentShape === "string" && j.accentShape !== "") Look.shape = j.accentShape
-            Look.waveThick = j.progressThick !== undefined ? Math.max(2, Math.min(8, Number(j.progressThick))) : 4
         }
     }
     // shell shadows (rice-shadows)
@@ -753,7 +773,7 @@ ShellRoot {
     readonly property bool vbWant: mainBar.vertical && mainBar.bc.enabled !== false
     onVbWantChanged: { if (vbWant) { vbOff.stop(); vbAlive = true } else vbOff.restart() }
     Timer { id: vbOff; interval: 2500; onTriggered: root.vbAlive = false }
-    LazyLoader { active: root.vbAlive; VBar { } }
+    LazyLoader { id: sideBar; active: root.vbAlive; VBar { } }
     // Settings > System > Monitors > Bar on every screen: the same bar on the other screens too
     Variants {
         model: Mon.everywhere ? Mon.others : []
@@ -788,11 +808,20 @@ ShellRoot {
     LazyPanel { name: "volume-open"; VolumeMenu { } }
     VolumeOsd { islandTakes: mainBar.islandVolume }
     LazyPanel { name: "gamebar-open"; GamePanel { gb: root.cfg.gamebar ? root.cfg.gamebar : ({}) } }
-    Notifs { id: notifs; islandTakes: mainBar.islandNotifs && notifs.shellMode }
+    Notifs {
+        id: notifs
+        islandEdge: mainBar.islandNotifs ? (mainBar.atBottom ? "bottom" : "top") : ""
+    }
     // made only when opened, let go two minutes after it closed (less memory from the start)
     LazyPanel { name: "cc-open"; ControlCenter { nf: notifs } }
 
-    Dock { id: dockObj; dc: root.cfg.dock ? root.cfg.dock : ({}); ic: root.iconCfg; desk: root; editing: root.editing }
+    Dock {
+        id: dockObj
+        dc: root.cfg.dock ? root.cfg.dock : ({})
+        ic: root.iconCfg; desk: root; editing: root.editing
+        barFill: (root.vbWant && sideBar.item ? sideBar.item : mainBar).bg
+        barLine: (root.vbWant && sideBar.item ? sideBar.item : mainBar).line
+    }
 
 
 }

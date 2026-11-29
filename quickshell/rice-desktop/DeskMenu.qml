@@ -24,8 +24,12 @@ Scope {
     NumberAnimation { id: tAnim; target: dm; property: "t"; easing.type: Easing.Linear }
     function animTo(v, ms) {
         tAnim.stop()
+        if (!Look.motionEnabled) {
+            t = v
+            return
+        }
         tAnim.from = t; tAnim.to = v
-        tAnim.duration = Math.max(1, Math.round(ms * Math.abs(v - t)))
+        tAnim.duration = Look.motionDuration(ms * Math.abs(v - t))
         tAnim.start()
     }
     // the window is put on the screen first; the animation starts a moment later, once the compositor shows it.
@@ -51,7 +55,8 @@ Scope {
         px = x; py = y
         if (shown && open) return
         shown = true
-        goT.restart()
+        if (Look.motionEnabled) goT.restart()
+        else { open = true; animTo(1, 0) }
         wallsP.running = true
         stateP.running = true
         Sfx.play("click")
@@ -245,7 +250,7 @@ Scope {
         WlrLayershell.namespace: "rice-deskmenu"
         WlrLayershell.keyboardFocus: dm.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         // niri: frosted glass behind the card once it has settled (gaming mode and Light mode: none, Look.flat)
-        NiriBlur { win: win; items: [card]; radius: Look.sq ? 0 : (card.radius); on: dm.open && dm.t > 0.98 }
+        NiriBlur { win: win; items: [card]; radius: Look.sq ? 0 : (card.radius); on: dm.open && dm.t > 0.98; followTransforms: true }
 
         // a click anywhere else closes it
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onPressed: dm.close() }

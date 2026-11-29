@@ -1,0 +1,28 @@
+{
+  "opts": {
+    "general.border_size": 2,
+    "input.scroll_factor": 1.0,
+    "general.gaps_out": 11,
+    "general.gaps_in": 8
+  },
+  "borders": {},
+  "anim": {
+    "style": "emphasized"
+  },
+  "monitors": {
+    "eDP-1": {
+      "mode": "2560x1600@240",
+      "position": "0x0",
+      "scale": 1.25,
+      "transform": 0,
+      "disabled": false
+    }
+  },
+  "binds": [],
+  "autostart": [],
+  "kbd": {
+    "variants": "",
+    "options": "grp:alt_shift_toggle"
+  },
+  "off": []
+}

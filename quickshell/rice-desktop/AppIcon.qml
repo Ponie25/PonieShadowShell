@@ -17,6 +17,7 @@ Item {
     property real size: 40
     property string look: "original"
     property string shape: ""
+    property bool cropCircle: false
     property bool hover: false
     property bool pressed: false
     property bool active: false          // the focused app
@@ -75,24 +76,48 @@ Item {
     // the app's own picture (every look but a known app in the themed ones)
     Image {
         id: pic
-        visible: ai.sign === "" && ai.look === "original"
+        visible: ai.sign === "" && ai.look === "original" && !ai.cropCircle
         anchors.centerIn: parent
         width: Math.round(ai.size * (ai.tile ? (ai.signLook ? 0.58 : 0.68) : 1)); height: width
         source: ai.sign === "" ? ai.src : ""
         sourceSize.width: 96; sourceSize.height: 96
         asynchronous: true
+        fillMode: ai.cropCircle ? Image.PreserveAspectCrop : Image.Stretch
         smooth: true; mipmap: true
         scale: ai.pressed ? 0.9 : (ai.hover ? (ai.tile ? 1.04 : 1.14) : 1)
         Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
     }
-    // ... recolored: a shade of the wallpaper, grey, or the sign's color (an app with no sign of its own)
     Loader {
-        active: ai.sign === "" && ai.look !== "original"
+        id: cropMask
+        // Sample inward from the artwork's canvas, where icon themes often leave transparent padding.
+        readonly property real inset: width / 12
+        readonly property real zoom: width > 0 ? width / (width - 2 * inset) : 1
+        active: ai.cropCircle && ai.sign === ""
+        anchors.fill: pic
+        visible: false
+        sourceComponent: Item {
+            layer.enabled: true
+            layer.smooth: true
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: cropMask.inset
+                radius: width / 2
+                antialiasing: true
+            }
+        }
+    }
+    // Apply the crop to the artwork itself, independently of the optional shape behind it.
+    Loader {
+        active: ai.sign === "" && (ai.look !== "original" || ai.cropCircle)
         anchors.fill: pic
         sourceComponent: MultiEffect {
             source: pic
-            scale: pic.scale
-            colorization: ai.look === "tinted" ? 0.62 : 1.0
+            scale: pic.scale * (ai.cropCircle ? cropMask.zoom : 1)
+            maskEnabled: ai.cropCircle
+            maskSource: cropMask.item
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.5
+            colorization: ai.look === "original" ? 0 : (ai.look === "tinted" ? 0.62 : 1.0)
             colorizationColor: ai.look === "tinted" ? Look.accentHi : (ai.look === "grey" ? "#e4e4e7" : ai.ink2)
             saturation: ai.look === "tinted" ? 0.1 : 0
             brightness: ai.signLook ? 0.18 : 0

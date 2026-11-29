@@ -86,7 +86,7 @@ def main(a):
     if cmd in ("toggle", "open", "close"):
         os.makedirs(CACHE, exist_ok=True)
         open(CACHE + "/cc-open", "w").write("%.4f %s\n" % (time.time(), cmd))
-        if quiet(["pgrep", "-f", "quickshell/rice-desktop"]) == "":
+        if not quiet(["qs", "list", "-p", HOME + "/.config/quickshell/rice-desktop"]).startswith("Instance "):
             subprocess.Popen([HOME + "/.local/bin/rice-desktop", "ensure"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif cmd == "engine" and len(a) == 3 and a[2] in ("shell", "swaync", "state"):
         engine(a[2])

@@ -16,7 +16,7 @@ PanelWindow {
     property real t: 0
     // t runs evenly; the menu eases on its own: it grows out of the bar (quick start, soft landing) and
     // folds back up quickly when it closes
-    Behavior on t { NumberAnimation { duration: vm.open ? 520 : 200; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(vm.open ? 520 : 200); easing.type: Easing.Linear } }
     readonly property real et: 1 - Math.pow(1 - t, 4)
     onOpenChanged: t = open ? 1 : 0
 
@@ -72,9 +72,9 @@ PanelWindow {
 
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind it (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: vm; items: [card]; radius: Look.sq ? 0 : (card.radius); on: vm.open && vm.et > 0.94 }
+    NiriBlur { win: vm; items: [card]; radius: Look.sq ? 0 : (card.radius); on: vm.open && vm.et > 0.94; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -111,14 +111,14 @@ PanelWindow {
         Item {
             id: track
             x: 46; width: parent.width - 46 - 54; height: 32; y: ib.y
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; radius: Look.sq ? 0 : (3); color: Qt.rgba(vm.acc.r, vm.acc.g, vm.acc.b, 0.18) }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(6, parent.width * vr.v); height: 6; radius: Look.sq ? 0 : (3)
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6 * Look.sliderThick; radius: Look.sq ? 0 : height / 2; color: Qt.rgba(vm.acc.r, vm.acc.g, vm.acc.b, 0.18) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(height, parent.width * vr.v); height: 6 * Look.sliderThick; radius: Look.sq ? 0 : height / 2
                 color: vr.muted ? Qt.rgba(1, 1, 1, 0.3) : vm.acc
-                Behavior on color { ColorAnimation { duration: 160 } }
-                Behavior on width { enabled: !sm.pressed; NumberAnimation { duration: 120 } } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
+                Behavior on width { enabled: Look.motionEnabled && !sm.pressed; NumberAnimation { duration: Look.motionDuration(120) } } }
             Rectangle { x: parent.width * vr.v - width / 2; anchors.verticalCenter: parent.verticalCenter
                 width: sm.pressed || sm.containsMouse ? 16 : 12; height: width; radius: Look.sq ? 0 : (width / 2); color: vr.muted ? vm.fg : vm.acc
-                Behavior on width { NumberAnimation { duration: 100 } } }
+                Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(100) } } }
             MouseArea {
                 id: sm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onPressed: function(m) { vm.setVol(vr.node, m.x / width) }
@@ -137,7 +137,7 @@ PanelWindow {
         signal picked()
         width: parent ? parent.width : 300; height: 36
         Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (11); color: dr.chosen ? Qt.rgba(vm.acc.r, vm.acc.g, vm.acc.b, 0.16) : (dm.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
-            Behavior on color { ColorAnimation { duration: 120 } } }
+            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(120) } } }
         Rectangle { x: 14; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: Look.sq ? 0 : (7); color: "transparent"
             border.width: 2; border.color: dr.chosen ? vm.acc : vm.dim
             Rectangle { anchors.centerIn: parent; width: 6; height: 6; radius: Look.sq ? 0 : (3); color: vm.acc; visible: dr.chosen } }
@@ -166,7 +166,7 @@ PanelWindow {
         // it comes out of the bar: down from a top bar, up from a bottom one, sideways from a bar on the side
         transform: Translate { x: vm.side ? (1 - vm.et) * (vm.atRight ? 26 : -26) : 0
                                y: vm.side ? 0 : (1 - vm.et) * (vm.atBottom ? 26 : -26) }
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(180); easing.type: Easing.OutCubic } }
         focus: true
         Keys.onEscapePressed: vm.hide()
         MouseArea { anchors.fill: parent; onWheel: function(e) { } }

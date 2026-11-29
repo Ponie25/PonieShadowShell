@@ -2,9 +2,9 @@
 """rice-bar: the DarkShadow bar, the Quickshell bar of this shell (Settings > DarkShadow bar and Bar layout).
 
   rice-bar state                  JSON for the settings app (options and layout)
-  rice-bar set KEY VALUE          style (flat|island|islands|pills|notch|dynamic|edge|frame|floating), island_dynamic|island_hover|island_volume|island_ws|island_notifs (on|off), autohide, shadow, position (top|bottom|left|right), height, opacity, tray_size (12-28),
+  rice-bar set KEY VALUE          style (flat|island|islands|pills|notch|dynamic|edge|frame|floating), island_dynamic|island_hover|island_volume|island_ws|island_notifs (on|off), autohide, shadow, position (top|bottom|left|right), height, window_gap (0-24), opacity, tray_size (12-28),
                                   workspaces, seconds, ws_style (dots|pacman|letters|numbers|lines|squares|rings|bubbles|numpills), ws_anim (bouncy|smooth|snappy), frame_width (4-20), logo (auto|apps|blackhole|moon|arch|gentoo|...), logo_color (default|white|gold|ice|rose|violet|theme)
-  rice-bar layout-set JSON        {"left": [...], "center": [...], "right": [...]}
+  rice-bar layout-set JSON        {"left": [...], "center": [...], "right": [...], "groups": {"left": [[...], ...]}}
   rice-bar layout-add ZONE NAME [BEFORE]   put a module on the bar (ZONE left|center|right)
   rice-bar layout-reset           the default layout
   rice-bar on | off               off: use Waybar again (the old bar), on: the DarkShadow bar again
@@ -15,6 +15,7 @@ Modules: launcher workspaces title media island tray volume network bluetooth ba
          weather sysmon date music (these open a small card: the forecast, CPU / RAM / disk / swap, the week and your tasks,
          the song with its lyrics)
 """
+import fcntl
 import json
 import os
 import subprocess
@@ -28,7 +29,7 @@ DEFAULTS = {"enabled": True, "style": "dynamic", "position": "top", "height": 38
             "island_dynamic": True, "island_hover": True, "island_volume": True, "island_ws": True, "island_notifs": True, "tray_size": 18,
             "island_date": True, "island_weather": True, "island_charge": True, "island_off": False, "island_tab": "today", "island_close": 4,
             "logo_color": "default", "title_icon": "right", "edge_frame": True, "logo_move": False,
-            "ws_anim": "bouncy", "frame_width": 8}
+            "ws_anim": "bouncy", "frame_width": 8, "window_gap": None}
 CHOICES = {"style": ("flat", "island", "islands", "pills", "notch", "dynamic", "edge", "frame", "floating"), "position": ("top", "bottom", "left", "right"),
            "ws_style": ("dots", "pacman", "letters", "numbers", "lines", "squares", "rings", "bubbles", "numpills"),
            "ws_anim": ("bouncy", "smooth", "snappy"), "title_icon": ("left", "right", "off"),
@@ -38,27 +39,54 @@ CHOICES = {"style": ("flat", "island", "islands", "pills", "notch", "dynamic", "
                     "elementary", "zorin", "nobara", "artix", "slackware", "mageia", "rocky")}
 BOOLS = ("enabled", "seconds", "autohide", "shadow", "island_dynamic", "island_hover", "island_volume", "island_ws", "island_notifs",
          "island_date", "island_weather", "island_charge", "island_off", "edge_frame", "logo_move")
-RANGES = {"height": (28, 56), "workspaces": (3, 10), "opacity": (0.3, 1.0), "tray_size": (12, 28), "island_close": (2, 10), "frame_width": (4, 20)}
+RANGES = {"height": (28, 56), "workspaces": (3, 10), "opacity": (0.3, 1.0), "tray_size": (12, 28), "island_close": (2, 10),
+          "frame_width": (4, 20), "window_gap": (0, 24)}
 # V3.36: the island is the clock (the old "clock" module becomes the island)
 MODULES = ["launcher", "workspaces", "title", "media", "island", "tray", "volume", "network", "bluetooth", "battery",
            "notifications", "power", "visualizer", "weather", "sysmon", "music", "focus"]
+ZONES = ("left", "center", "right")
 DEFAULT_LAYOUT = {"left": ["launcher", "workspaces", "title"], "center": ["island"],
                   "right": ["music", "tray", "volume", "bluetooth", "network", "battery", "notifications", "power"]}
 
 
+def ordered_groups(modules, groups):
+    """Keep groups in layout order. New modules join the adjacent group."""
+    membership = {}
+    for index, group in enumerate(groups):
+        if isinstance(group, list):
+            for module in group:
+                if isinstance(module, str):
+                    membership.setdefault("island" if module == "clock" else module, index)
+    current = next((membership[m] for m in modules if m in membership), None)
+    ordered = []
+    for module in modules:
+        group = membership.get(module, current)
+        if not ordered or group != current:
+            ordered.append([])
+        ordered[-1].append(module)
+        current = group
+    return ordered
+
+
 def clean_layout(raw):
-    """only known modules, each once; the ones nobody placed are 'available'"""
+    """Only known modules, each once. Optional groups partition each zone."""
+    raw = raw if isinstance(raw, dict) else {}
     seen = set()
     out = {}
-    for z in ("left", "center", "right"):
+    for z in ZONES:
         out[z] = []
-        for m in (raw.get(z) if isinstance(raw, dict) and isinstance(raw.get(z), list) else []):
+        for m in (raw[z] if isinstance(raw.get(z), list) else []):
             if m == "clock":
                 m = "island"
             if m in MODULES and m not in seen:
                 seen.add(m)
                 out[z].append(m)
     out["available"] = [m for m in MODULES if m not in seen]
+    groups = raw.get("groups")
+    if isinstance(groups, dict):
+        out["groups"] = {z: ordered_groups(out[z], groups[z]) for z in ZONES if isinstance(groups.get(z), list)}
+        if not out["groups"]:
+            del out["groups"]
     return out
 
 
@@ -68,6 +96,9 @@ def load():
         raw = json.load(open(CFG))
     except Exception:
         raw = {}
+    if "edge_gap" in raw:
+        raw.setdefault("window_gap", raw["edge_gap"])
+        c["_migrated"] = True
     for k, d in DEFAULTS.items():
         v = raw.get(k, d)
         if k in BOOLS:
@@ -89,14 +120,19 @@ def load():
     lay = raw.get("layout", DEFAULT_LAYOUT) if "layout" in raw else DEFAULT_LAYOUT
     # V4.29: the Music module comes onto your bar once (on the right, first); take it off and it stays off
     if raw.get("music_added") is not True and isinstance(lay, dict):
-        lay = {z: list(lay.get(z) or []) for z in ("left", "center", "right")}
-        if not any("music" in lay[z] for z in lay):
+        lay = dict(lay)
+        lay.update({z: list(lay[z]) if isinstance(lay.get(z), list) else [] for z in ZONES})
+        if not any("music" in lay[z] for z in ZONES):
             lay["right"].insert(0, "music")
         c["music_added"] = True
         c["_migrated"] = True
     elif raw.get("music_added") is True:
         c["music_added"] = True
     c["layout"] = clean_layout(lay)
+    if "split_left" in raw:
+        if raw["split_left"] is True and c["style"] in ("dynamic", "islands") and c["position"] in ("top", "bottom"):
+            c["layout"].setdefault("groups", {}).setdefault("left", [[m] for m in c["layout"]["left"]])
+        c["_migrated"] = True
     c["v"] = raw.get("v", 1) if isinstance(raw.get("v", 1), int) else 1
     if c.pop("_migrated", False) and raw:
         try:
@@ -138,14 +174,17 @@ def main(a):
         print(json.dumps(c))
     elif cmd == "layout-set" and len(a) == 2:
         try:
-            c["layout"] = clean_layout(json.loads(a[1]))
+            layout = json.loads(a[1])
+            if not isinstance(layout, dict):
+                raise ValueError
+            c["layout"] = clean_layout(layout)
         except ValueError:
             sys.exit("layout-set: JSON like {\"left\": [...], \"center\": [...], \"right\": [...]}")
         island_flag(c)
         save(c)
-    elif cmd == "layout-add" and len(a) >= 3 and a[1] in ("left", "center", "right") and a[2] in MODULES:
+    elif cmd == "layout-add" and len(a) >= 3 and a[1] in ZONES and a[2] in MODULES:
         lay = c["layout"]
-        for z in ("left", "center", "right"):
+        for z in ZONES:
             lay[z] = [m for m in lay[z] if m != a[2]]
         before = a[3] if len(a) > 3 else ""
         i = lay[a[1]].index(before) if before in lay[a[1]] else len(lay[a[1]])
@@ -204,4 +243,7 @@ def main(a):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    os.makedirs(DIR, exist_ok=True)
+    with open(CFG + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        main(sys.argv[1:])

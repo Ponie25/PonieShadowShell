@@ -1,3 +1,23 @@
+# PonieShadowShell
+
+Ponie25's Niri setup, forked from [DarkShadowShell](https://github.com/shadowww-dev/DarkShadowShell). The `ponie-setup` branch includes the customized shell and the saved DarkShadow preferences in [settings/](settings/).
+
+Install the saved setup with the existing installer.
+
+```bash
+git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git
+cd PonieShadowShell
+./install.sh --wm=niri --use-saved-settings
+```
+
+To select the wallpaper captured with this setup, run this from a running Niri session after installation.
+
+```bash
+"$HOME/.local/bin/rice-walls" set "$(xdg-user-dir PICTURES)/Wallpapers/space-black-hole-blue.jpg"
+```
+
+### Upstream DarkShadowShell documentation
+
 <p align="center">
   <img src="assets/banner-dark.svg" alt="DarkShadow's Shell" width="100%">
 </p>

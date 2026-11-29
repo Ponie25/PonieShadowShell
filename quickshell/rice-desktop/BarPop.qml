@@ -29,18 +29,27 @@ Item {
     // t: 0 closed .. 1 open. Like the Dynamic island: the module's pill stretches out of the bar into the card
     // (a soft overshoot), the corners round off, and the content comes in once there is room for it
     property real t: 0
-    onOpenChanged: { tAnim.stop(); tAnim.to = open ? 1 : 0; tAnim.duration = open ? (Look.lite ? 260 : 560) : (Look.lite ? 150 : 260)
-        tAnim.easing.type = open ? Easing.OutBack : Easing.InCubic; tAnim.start() }
+    onOpenChanged: {
+        tAnim.stop()
+        tAnim.to = open ? 1 : 0
+        if (!Look.motionEnabled) {
+            t = tAnim.to
+            return
+        }
+        tAnim.duration = Look.motionDuration(open ? (Look.lite ? 260 : 560) : (Look.lite ? 150 : 260))
+        tAnim.easing.type = open ? Easing.OutBack : Easing.InCubic
+        tAnim.start()
+    }
     NumberAnimation { id: tAnim; target: bp; property: "t"; easing.overshoot: 0.9 }
     // a new card while one is open (another module): the content cross-fades
-    onKindChanged: { swap.restart() }
+    onKindChanged: if (Look.motionEnabled) swap.restart()
     property real cf: 1
-    SequentialAnimation { id: swap; NumberAnimation { target: bp; property: "cf"; to: 0; duration: 70 } NumberAnimation { target: bp; property: "cf"; to: 1; duration: 220; easing.type: Easing.OutCubic } }
+    SequentialAnimation { id: swap; NumberAnimation { target: bp; property: "cf"; to: 0; duration: Look.motionDuration(70) } NumberAnimation { target: bp; property: "cf"; to: 1; duration: Look.motionDuration(220); easing.type: Easing.OutCubic } }
     visible: t > 0.01
     width: kind === "music" ? 412 : 330
-    Behavior on width { enabled: bp.t > 0.98; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on width { enabled: Look.motionEnabled && bp.t > 0.98; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
     height: (kind === "weather" ? wxCol.implicitHeight : (kind === "system" ? 228 : (kind === "music" ? musicCol.implicitHeight : calCol.implicitHeight))) + 28
-    Behavior on height { enabled: bp.t > 0.98; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on height { enabled: Look.motionEnabled && bp.t > 0.98; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
     x: Math.max(8, Math.min(areaW - width - 8, ax - width / 2))
     readonly property color fg: pal ? pal.fg : "#ECEDEE"
     readonly property color dim: pal ? pal.dim : "#A9ADB2"
@@ -66,6 +75,8 @@ Item {
     // the shape: from the module's pill on the bar (k = 0) to the whole card (k = 1)
     readonly property real k: Math.max(0, t)
     readonly property real k1: Math.min(1, k)
+    readonly property alias blurItem: shape
+    readonly property alias blurRadius: bg.radius
     readonly property real pillH: Math.max(24, barH - 10)
     Item {
         id: shape

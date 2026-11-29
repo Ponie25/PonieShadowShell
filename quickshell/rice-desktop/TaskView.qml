@@ -28,14 +28,14 @@ PanelWindow {
     NumberAnimation { id: tAnim; target: tv; property: "t"; easing.type: Easing.BezierSpline }
     function show(m) {
         mode = m; query = ""; open = true
-        tAnim.stop(); tAnim.to = 1; tAnim.duration = 380; tAnim.easing.bezierCurve = Look.decel; tAnim.start()
+        tAnim.stop(); tAnim.to = 1; tAnim.duration = Look.motionDuration(380); tAnim.easing.bezierCurve = Look.decel; tAnim.start()
         load()
         input.forceActiveFocus()
     }
     function hide() {
         if (!open) return
         open = false; pendingCommit = false
-        tAnim.stop(); tAnim.to = 0; tAnim.duration = 170; tAnim.easing.bezierCurve = Look.accel; tAnim.start()
+        tAnim.stop(); tAnim.to = 0; tAnim.duration = Look.motionDuration(170); tAnim.easing.bezierCurve = Look.accel; tAnim.start()
     }
     function run(args) { Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/rice-taskview"].concat(args)) }
 
@@ -151,7 +151,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "rice-taskview"
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    NiriBlur { win: tv; items: [tv.mode === "overview" ? sheet : strip]; radius: Look.sq ? 0 : (30); on: tv.open && tv.t > 0.98 }
+    NiriBlur { win: tv; items: [tv.mode === "overview" ? sheet : strip]; radius: Look.sq ? 0 : (30); on: tv.open && tv.t > 0.98; followTransforms: true }
 
     // a dim veil over everything; a click on it closes
     Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.38 * tv.t) }

@@ -69,32 +69,32 @@ Singleton {
         scroll = Math.max(0.3, Math.min(3, Math.round(v * 20) / 20))
         save("scroll", scroll)
     }
-    Process {
-        command: ["bash", "-c", "cat \"$HOME/.config/rice/settings-app.json\" 2>/dev/null || echo '{}'"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const j = JSON.parse(text)
-                    if (typeof j.lang === "string" && /^[a-zA-Z-]{2,6}$/.test(j.lang)) prefs.lang = j.lang
-                    if (j.scroll !== undefined) prefs.scroll = Math.max(0.3, Math.min(3, Number(j.scroll)))
-                    if (j.previews !== undefined) prefs.previews = j.previews === true
-                    if (j.motion === "standard" || j.motion === "expressive") prefs.motion = j.motion
-                    if (j.motionSpeed !== undefined) prefs.motionSpeed = Math.max(0.5, Math.min(2, Number(j.motionSpeed)))
-                    if (j.textScale !== undefined) prefs.textScale = Math.max(0.85, Math.min(1.3, Number(j.textScale)))
-                    if (j.emphHeadings !== undefined) prefs.emphHeadings = j.emphHeadings === true
-                    if (j.roundText !== undefined) prefs.roundText = j.roundText === true
-                    if (j.switchIcons !== undefined) prefs.switchIcons = j.switchIcons !== false
-                    if (j.sliderThick !== undefined) prefs.sliderThick = Math.max(0.6, Math.min(1.6, Number(j.sliderThick)))
-                    if (j.wavy !== undefined) prefs.wavy = j.wavy !== false
-                    if (j.progressThick !== undefined) prefs.progressThick = Math.max(2, Math.min(8, Number(j.progressThick)))
-                    if (["round", "soft", "square"].indexOf(j.shape) >= 0) { prefs.shape = j.shape; if (j.cornerScale === undefined) prefs.cornerScale = j.shape === "square" ? 0.4 : (j.shape === "soft" ? 0.7 : 1) }
-                    if (j.cornerScale !== undefined) prefs.cornerScale = Math.max(0.3, Math.min(1.5, Number(j.cornerScale)))
-                    if (typeof j.accentShape === "string" && j.accentShape !== "") prefs.accentShape = j.accentShape
-                    if (j.bounce !== undefined) prefs.bounce = Math.max(0, Math.min(2, Number(j.bounce)))
-                    if (j.size !== undefined) prefs.size = Math.max(0.75, Math.min(1.5, Number(j.size)))
-                } catch (e) { }
-            }
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/rice/settings-app.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const j = JSON.parse(text())
+                if (typeof j.lang === "string" && /^[a-zA-Z-]{2,6}$/.test(j.lang)) prefs.lang = j.lang
+                if (j.scroll !== undefined) prefs.scroll = Math.max(0.3, Math.min(3, Number(j.scroll)))
+                if (j.previews !== undefined) prefs.previews = j.previews === true
+                if (j.motion === "standard" || j.motion === "expressive") prefs.motion = j.motion
+                if (j.motionSpeed !== undefined) prefs.motionSpeed = Math.max(0.5, Math.min(2, Number(j.motionSpeed)))
+                if (j.textScale !== undefined) prefs.textScale = Math.max(0.85, Math.min(1.3, Number(j.textScale)))
+                if (j.emphHeadings !== undefined) prefs.emphHeadings = j.emphHeadings === true
+                if (j.roundText !== undefined) prefs.roundText = j.roundText === true
+                if (j.switchIcons !== undefined) prefs.switchIcons = j.switchIcons !== false
+                if (j.sliderThick !== undefined) prefs.sliderThick = Math.max(0.6, Math.min(1.6, Number(j.sliderThick)))
+                if (j.wavy !== undefined) prefs.wavy = j.wavy !== false
+                if (j.progressThick !== undefined) prefs.progressThick = Math.max(2, Math.min(8, Number(j.progressThick)))
+                if (["round", "soft", "square"].indexOf(j.shape) >= 0) { prefs.shape = j.shape; if (j.cornerScale === undefined) prefs.cornerScale = j.shape === "square" ? 0.4 : (j.shape === "soft" ? 0.7 : 1) }
+                if (j.cornerScale !== undefined) prefs.cornerScale = Math.max(0.3, Math.min(1.5, Number(j.cornerScale)))
+                if (typeof j.accentShape === "string" && j.accentShape !== "") prefs.accentShape = j.accentShape
+                if (j.bounce !== undefined) prefs.bounce = Math.max(0, Math.min(2, Number(j.bounce)))
+                if (j.size !== undefined) prefs.size = Math.max(0.75, Math.min(1.5, Number(j.size)))
+            } catch (e) { }
         }
     }
 }

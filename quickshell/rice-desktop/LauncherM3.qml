@@ -44,12 +44,18 @@ Item {
     readonly property real cp: Math.max(0, Math.min(1, (p - 0.28) / 0.72))     // the content, after the card
     NumberAnimation { id: pA; target: m3; property: "p"; easing.type: Easing.BezierSpline }
     Timer { id: goT; interval: 24
-        onTriggered: { pA.stop(); pA.from = m3.p; pA.to = 1; pA.duration = 560; pA.easing.bezierCurve = [0.05, 0.7, 0.1, 1, 1, 1]; pA.start() } }
+        onTriggered: { pA.stop(); pA.from = m3.p; pA.to = 1; pA.duration = Look.motionDuration(560); pA.easing.bezierCurve = Look.decel; pA.start() } }
     Connections {
         target: ln
         function onOpenChanged() {
+            if (!Look.motionEnabled) {
+                goT.stop()
+                pA.stop()
+                m3.p = ln.open ? 1 : 0
+                return
+            }
             if (ln.open) { goT.restart(); return }
-            goT.stop(); pA.stop(); pA.from = m3.p; pA.to = 0; pA.duration = 230; pA.easing.bezierCurve = [0.3, 0, 0.8, 0.15, 1, 1]; pA.start()
+            goT.stop(); pA.stop(); pA.from = m3.p; pA.to = 0; pA.duration = Look.motionDuration(230); pA.easing.bezierCurve = Look.accel; pA.start()
         }
     }
     // the card's height animates when Spotlight's list grows or shrinks

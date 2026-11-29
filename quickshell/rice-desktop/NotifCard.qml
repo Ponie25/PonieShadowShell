@@ -29,7 +29,7 @@ Item {
     readonly property real et: ease(t)
     Component.onCompleted: { t = 1; if (waits) lifeAnim.restart() }
     onOutChanged: if (out) t = 0
-    Behavior on t { NumberAnimation { duration: nc.out ? 240 : 640; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(nc.out ? 240 : 640); easing.type: Easing.Linear } }
     opacity: nc.popup ? Math.min(1, et * 1.4) : 1
     scale: nc.popup ? 0.92 + 0.08 * et : 1
     transformOrigin: fromRight ? Item.Right : Item.Left
@@ -130,8 +130,8 @@ Item {
                 delegate: Rectangle {
                     width: at.implicitWidth + 26; height: 32; radius: Look.sq ? 0 : (am.pressed ? 10 : 16)
                     color: am.containsMouse ? nc.pal.primary : nc.pal.container
-                    Behavior on radius { NumberAnimation { duration: 200 } }
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
                     Text { id: at; anchors.centerIn: parent; text: modelData.text; color: am.containsMouse ? nc.pal.inkPrimary : nc.pal.inkContainer; font.family: Fonts.main; font.pixelSize: nc.fs - 1; font.weight: Font.Medium }
                     MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play("select"); modelData.invoke(); nc.closed() } }
                 }

@@ -14,7 +14,7 @@ PanelWindow {
     property real t: 0
     // t runs evenly; the menu eases on its own: it grows out of the bar (quick start, soft landing) and
     // folds back up quickly when it closes
-    Behavior on t { NumberAnimation { duration: wm.open ? 520 : 200; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(wm.open ? 520 : 200); easing.type: Easing.Linear } }
     readonly property real et: 1 - Math.pow(1 - t, 4)
     onOpenChanged: t = open ? 1 : 0
 
@@ -143,9 +143,9 @@ PanelWindow {
     // ---------- window ----------
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind the card (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: wm; items: [card]; radius: Look.sq ? 0 : (card.radius); on: wm.open && wm.et > 0.94 }
+    NiriBlur { win: wm; items: [card]; radius: Look.sq ? 0 : (card.radius); on: wm.open && wm.et > 0.94; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -161,8 +161,8 @@ PanelWindow {
         Frame { }      // V4.98 Minimal mode
         width: wm.cardW
         height: head.height + 14 + wm.listH + (wm.msg !== "" ? (wm.msg.length > 52 ? 48 : 34) : 0) + 14
-        Behavior on height { NumberAnimation { duration: 360; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
-        Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(360); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200); easing.type: Easing.OutCubic } }
         x: wm.side ? (wm.atRight ? wm.width - wm.sideSpace - width : wm.sideSpace)
                      : Math.max(12, Math.min(wm.width - width - 12, wm.cx - width / 2))
         y: wm.side ? Math.max(12, Math.min(wm.height - height - 12, (wm.cy < 0 ? wm.height / 2 : wm.cy) - 30))
@@ -199,9 +199,12 @@ PanelWindow {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 width: 42; height: 24; radius: Look.sq ? 0 : (12)
                 color: wm.radio ? Look.accentHi : Qt.rgba(1, 1, 1, 0.14)
-                Behavior on color { ColorAnimation { duration: 160 } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(160) } }
                 Rectangle { y: 3; x: wm.radio ? 21 : 3; width: 18; height: 18; radius: Look.sq ? 0 : (9); color: wm.radio ? "#0d0d0d" : "#F6F5F4"
-                    Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutBack } } }
+                    MIcon { anchors.centerIn: parent; visible: Look.switchIcons; size: 12
+                        name: wm.radio ? "check" : "close"; glyph: wm.radio ? "" : ""
+                        color: wm.radio ? Look.accentHi : "#0d0d0d" }
+                    Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160); easing.type: Easing.OutBack } } }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                     onClicked: { Sfx.play(wm.radio ? "switch-off" : "switch-on"); wm.power(!wm.radio) } }
             }
@@ -252,7 +255,7 @@ PanelWindow {
                         readonly property bool busy: wm.busyFor === modelData.mac
                         width: listCol.width
                         height: wm.rowH
-                        Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200); easing.type: Easing.OutCubic } }
                         opacity: 0
                         property real slide: 10
                         transform: Translate { y: row.slide }
@@ -267,7 +270,7 @@ PanelWindow {
                         Rectangle {
                             x: 0; y: 2; width: parent.width; height: parent.height - 4; radius: Look.sq ? 0 : (14)
                             color: modelData.active ? Qt.rgba(1, 1, 1, 0.1) : (rm.containsMouse ? wm.hot : "transparent")
-                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(120) } }
                         }
                         MouseArea { id: rm; x: 0; y: 0; width: parent.width; height: wm.rowH; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wm.pick(modelData) }
                         MIcon { x: 14; y: (wm.rowH - height) / 2; size: 22; color: modelData.active ? Look.accentHi : wm.fg

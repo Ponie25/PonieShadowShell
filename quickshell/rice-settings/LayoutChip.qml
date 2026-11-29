@@ -7,6 +7,7 @@ Rectangle {
     property string kind: "mod"       // "mod" = bar module, "sub" = icon inside System icons
     property string zone: ""
     property string icon: ""
+    property url artwork: ""
     property string label: ""
     property bool dimmed: false
     property bool compact: false       // icon only (on the bar); the name shows on hover
@@ -14,19 +15,26 @@ Rectangle {
 
     height: 36
     width: compact ? 38 : row.implicitWidth + 26
-    radius: M3.sq ? 0 : (11)
-    color: m.containsMouse ? M3.surfaceHighest : "#1b1b1b"
+    radius: M3.sq ? 0 : Math.round(11 * M3.shapeK)
+    color: m.containsMouse ? M3.surfaceHighest : M3.surfaceC
     border.width: 1
     border.color: m.containsMouse ? M3.outline : M3.surfaceHighest
     opacity: dimmed ? 0.25 : 1
-    Behavior on opacity { NumberAnimation { duration: 140 } }
-    Behavior on color { ColorAnimation { duration: 120 } }
+    Behavior on opacity { NumberAnimation { duration: M3.d(140) } }
+    Behavior on color { ColorAnimation { duration: M3.d(120) } }
 
     Row {
         id: row
         anchors.centerIn: parent
         spacing: 8
-        T { kind: "icon"; text: c.icon; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter; color: "#F6F5F4" }
+        T { visible: c.artwork.toString() === ""; kind: "icon"; text: c.icon; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter; color: M3.ink }
+        Image {
+            visible: c.artwork.toString() !== ""
+            width: 22; height: 22
+            source: c.artwork
+            fillMode: Image.PreserveAspectFit
+            anchors.verticalCenter: parent.verticalCenter
+        }
         T { visible: !c.compact; text: c.label; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
     }
 
@@ -37,9 +45,9 @@ Rectangle {
         z: 50
         width: tip.implicitWidth + 16
         height: 24
-        radius: M3.sq ? 0 : (8)
-        color: "#F6F5F4"
-        T { id: tip; anchors.centerIn: parent; text: c.label; font.pixelSize: 11; font.bold: true; color: "#0d0d0d" }
+        radius: M3.sq ? 0 : Math.round(8 * M3.shapeK)
+        color: M3.inverseSurface
+        T { id: tip; anchors.centerIn: parent; text: c.label; font.pixelSize: 11; font.bold: true; color: M3.surface }
     }
 
     MouseArea {

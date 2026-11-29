@@ -7,6 +7,7 @@ import Quickshell.Services.UPower
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import QtQuick
+import "BarGroups.js" as BarGroups
 
 // The DarkShadow bar on the LEFT or RIGHT edge (Settings > DarkShadow bar > Position). The same modules as the
 // top bar, stacked: the layout's left zone goes on top, center in the middle, right at the bottom. The clock
@@ -49,6 +50,8 @@ PanelWindow {
     readonly property bool pills: sty === "pills"
     readonly property int barW: bc.height ? bc.height + 4 : 42
     readonly property real gap: flat ? 0 : 8
+    readonly property real windowGap: Number.isFinite(bc.window_gap) ? Math.max(0, Math.min(24, bc.window_gap)) : gap
+    readonly property real reservedDepth: barW + gap + windowGap
     readonly property real alpha: Look.flat ? 1 : (bc.opacity !== undefined ? bc.opacity : 0.72)
     NPal { id: gp; theme: "shell"; alpha: Math.min(1, vb.alpha + 0.14) }
     readonly property color fg: goo ? gp.fg : "#F6F5F4"
@@ -70,17 +73,17 @@ PanelWindow {
     property real t: 0
     readonly property real et: 1 - Math.pow(1 - t, 3)
     property bool ready: false
-    Behavior on t { enabled: vb.ready && !moveAnim.running; NumberAnimation { duration: vb.on ? 460 : 220; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled && vb.ready && !moveAnim.running; NumberAnimation { duration: Look.motionDuration(vb.on ? 460 : 220); easing.type: Easing.Linear } }
     onOnChanged: t = on ? 1 : 0
     Timer { running: true; interval: 1200; onTriggered: { vb.atRight = vb.wantRight; vb.sty = vb.want; vb.ready = true; vb.t = vb.on ? 1 : 0 } }
     onWantRightChanged: if (ready && wantRight !== atRight) moveAnim.restart()
     onWantChanged: if (ready && want !== sty) moveAnim.restart()
     SequentialAnimation {
         id: moveAnim
-        NumberAnimation { target: vb; property: "t"; to: 0; duration: 200; easing.type: Easing.Linear }
+        NumberAnimation { target: vb; property: "t"; to: 0; duration: Look.motionDuration(200); easing.type: Easing.Linear }
         ScriptAction { script: { vb.atRight = vb.wantRight; vb.sty = vb.want } }
-        PauseAnimation { duration: 40 }
-        NumberAnimation { target: vb; property: "t"; to: vb.on ? 1 : 0; duration: 460; easing.type: Easing.Linear }
+        PauseAnimation { duration: Look.motionDuration(40) }
+        NumberAnimation { target: vb; property: "t"; to: vb.on ? 1 : 0; duration: Look.motionDuration(460); easing.type: Easing.Linear }
     }
 
     // ---------- the launcher logo: your distro (Nerd Font), the app grid, the black hole or the moon ----------
@@ -125,15 +128,15 @@ PanelWindow {
     visible: on || t > 0.01
     color: "transparent"
     anchors { top: true; bottom: true; left: !atRight; right: atRight }
-    implicitWidth: barW + gap * 2
+    implicitWidth: reservedDepth
     exclusionMode: ExclusionMode.Normal
-    exclusiveZone: on ? barW + gap * 2 : 0
+    exclusiveZone: on ? reservedDepth : 0
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "rice-bar"
     // niri: blur behind every background of the bar (Hyprland: a layer rule). Only once it has slid into place
-    property var pillBgs: []
-    readonly property var blurItems: flat || sty === "island" ? [panel] : (pills ? pillBgs.slice(0, 8) : [zTop.bgItem, zMid.bgItem, zBot.bgItem])
-    NiriBlur { win: vb; items: vb.blurItems; radius: Look.sq ? 0 : (vb.flat ? 0 : vb.barW / 2); on: vb.on && vb.t > 0.98 && !moveAnim.running }
+    readonly property var blurItems: flat || sty === "island" ? [panel] : zTop.pillItems.concat(zMid.pillItems, zBot.pillItems)
+    NiriBlur { win: vb; items: vb.blurItems; maxItems: Math.max(8, vb.blurItems.length)
+        radius: Look.sq ? 0 : (vb.flat ? 0 : vb.barW / 2); on: vb.on && vb.t > 0.98 && !moveAnim.running }
 
     // the tray, without the network and Bluetooth applets when the bar shows Wi-Fi and Bluetooth itself (niri and
     // some distros start nm-applet and blueman on their own: a second, odd Wi-Fi icon)
@@ -168,49 +171,48 @@ PanelWindow {
     Trigger { path: vb.home + "/.config/rice/region.json"; every: 5000; onContent: function(t) { vb.h12 = /"clock": *"12"/.test(t) } }
     function two(n) { return n < 10 ? "0" + n : "" + n }
 
-    // (declared before it is used: an older Qt cannot see a component further down the file)
-    // a zone of the bar (top, middle, bottom): its modules in a column; islands / dynamic: in a pill of its own,
-    // pills: every module in its own pill
-    component Zone: Item {
-        id: z
+    // The stored left, center and right groups map to top, middle and bottom here.
+    component Zone: Column {
+        id: zone
+        required property string side
         property var mods: []
-        readonly property alias bgItem: zbg
+        readonly property var savedGroups: ((vb.bc.layout || {}).groups || {})[side]
+        readonly property bool custom: Array.isArray(savedGroups)
+        readonly property var groups: BarGroups.partition(mods, savedGroups, vb.pills)
+        readonly property var pillItems: children.filter(child => child.pillBackground && child.visible)
         width: vb.barW
-        height: mods.length === 0 ? 0 : zc.implicitHeight + (vb.zoned ? 16 : 0)
-        Rectangle {
-            id: zbg
-            anchors.fill: parent
-            visible: vb.zoned && z.mods.length > 0
-            radius: Look.sq ? 0 : (vb.barW / 2)
-            color: vb.bg
-            border.width: vb.goo ? 0 : 1
-            border.color: vb.line
-        }
-        Column {
-            id: zc
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: vb.zoned ? 8 : 0
-            spacing: vb.pills ? 8 : 6
-            Repeater {
-                model: z.mods
-                delegate: Item {
-                    id: slot
-                    readonly property bool shows: ld.item !== null && vb.modShows(modelData)
-                    visible: shows
-                    width: vb.barW
-                    height: !shows ? 0 : (vb.pills ? Math.max(vb.barW, ld.item.height + 12) : ld.item.height)
-                    Rectangle {
-                        id: pbg
-                        anchors.fill: parent
-                        visible: vb.pills
-                        radius: Look.sq ? 0 : (vb.barW / 2)
-                        color: vb.bg
-                        border.width: 1
-                        border.color: vb.line
-                        Component.onCompleted: vb.pillBgs = vb.pillBgs.concat([pbg])
-                        Component.onDestruction: vb.pillBgs = vb.pillBgs.filter(function(p) { return p !== pbg })
+        spacing: 8
+
+        Repeater {
+            model: zone.groups
+            delegate: Rectangle {
+                id: group
+                required property var modelData
+                readonly property bool legacyPill: vb.pills && !zone.custom
+                readonly property bool pillBackground: zone.custom || vb.zoned || legacyPill
+                readonly property real inset: pillBackground && !legacyPill ? 8 : 0
+                width: vb.barW
+                height: modules.implicitHeight > 0 ? modules.implicitHeight + 2 * inset : 0
+                visible: height > 0
+                radius: Look.sq ? 0 : width / 2
+                color: !pillBackground ? "transparent" : zone.custom && (vb.flat || vb.sty === "island") ? Qt.lighter(vb.bg, 2.7) : vb.bg
+                border.width: pillBackground && !vb.goo ? 1 : 0
+                border.color: vb.line
+
+                Column {
+                    id: modules
+                    y: group.inset
+                    spacing: 6
+                    Repeater {
+                        model: group.modelData
+                        delegate: Item {
+                            readonly property bool shows: ld.item !== null && vb.modShows(modelData)
+                            visible: shows
+                            width: vb.barW
+                            height: !shows ? 0 : group.legacyPill ? Math.max(vb.barW, ld.item.height + 12) : ld.item.height
+                            Loader { id: ld; anchors.centerIn: parent; sourceComponent: vb.compFor(modelData) }
+                        }
                     }
-                    Loader { id: ld; anchors.centerIn: parent; sourceComponent: vb.compFor(modelData) }
                 }
             }
         }
@@ -219,10 +221,10 @@ PanelWindow {
     // ---------- the panel ----------
     Item {
         id: content
-        x: vb.flat ? 0 : vb.gap; y: vb.flat ? 0 : vb.gap
-        width: vb.barW; height: parent.height - (vb.flat ? 0 : vb.gap * 2)
+        x: vb.atRight ? vb.windowGap : vb.gap; y: vb.gap
+        width: vb.barW; height: parent.height - 2 * vb.gap
         opacity: Math.min(1, vb.et * 1.4)
-        transform: Translate { x: (1 - vb.et) * (vb.atRight ? 1 : -1) * (vb.barW + vb.gap * 2 + 12) }
+        transform: Translate { x: (1 - vb.et) * (vb.atRight ? 1 : -1) * (vb.reservedDepth + 12) }
 
         // island / flat: one background behind everything
         Rectangle {
@@ -237,9 +239,9 @@ PanelWindow {
             Rectangle { visible: vb.flat; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.09)
                 x: vb.atRight ? 0 : parent.width - 1 }
         }
-        Zone { id: zTop; mods: vb.lay.top || []; y: vb.flat ? 10 : (vb.zoned || vb.pills ? 0 : 10) }
-        Zone { id: zMid; mods: vb.lay.mid || []; y: (parent.height - height) / 2 }
-        Zone { id: zBot; mods: vb.lay.bottom || []; y: parent.height - height - (vb.zoned || vb.pills ? 0 : 10) }
+        Zone { id: zTop; side: "left"; mods: vb.lay.top || []; y: vb.flat ? 10 : (vb.zoned || vb.pills ? 0 : 10) }
+        Zone { id: zMid; side: "center"; mods: vb.lay.mid || []; y: (parent.height - height) / 2 }
+        Zone { id: zBot; side: "right"; mods: vb.lay.bottom || []; y: parent.height - height - (vb.zoned || vb.pills ? 0 : 10) }
     }
 
     // a module with nothing to show right now takes no room (music without a player, a battery on a desktop)
@@ -277,7 +279,7 @@ PanelWindow {
         signal wheel(var e)
         width: vb.barW - 10; height: width
         Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (width / 2); color: vb.fg; opacity: bm.containsMouse ? 0.1 : 0
-            Behavior on opacity { NumberAnimation { duration: 140 } } }
+            Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140) } } }
         MIcon { anchors.centerIn: parent; size: b.isz; name: b.icon; glyph: b.glyph; color: b.tint }
         MouseArea { id: bm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: function(m) { Sfx.play("click"); b.hit(m) }
@@ -289,8 +291,8 @@ PanelWindow {
             readonly property bool ink: vb.goo
             Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (lm.pressed ? width * 0.3 : width / 2); visible: vb.goo
                 color: gp.mono ? gp.container : gp.primary; scale: lm.containsMouse ? 1.06 : 1
-                Behavior on radius { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-                Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } } }
+                Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutBack } }
+                Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(180); easing.type: Easing.OutBack } } }
             BlackHoleMark { visible: vb.logoKey === "blackhole"; anchors.centerIn: parent; size: parent.width; extras: false
                 readonly property var pl: vb.logoPal("blackhole"); hot: pl[0]; warm: pl[1]; cool: pl[2]; glowColor: pl[3]
                 running: visible && !Look.lite && (bc.logo_move === true) }
@@ -303,7 +305,7 @@ PanelWindow {
             Text { visible: vb.logoKey !== "apps" && vb.logoKey !== "blackhole" && vb.logoKey !== "moon"; anchors.centerIn: parent; anchors.horizontalCenterOffset: 1
                 text: vb.logos[vb.logoKey] !== undefined ? String.fromCodePoint(vb.logos[vb.logoKey]) : ""
                 font.family: Fonts.icons; font.pixelSize: 18; color: vb.goo ? (gp.mono ? gp.inkContainer : gp.inkPrimary) : vb.fg
-                scale: lm.containsMouse ? 1.12 : 1; Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } } }
+                scale: lm.containsMouse ? 1.12 : 1; Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160); easing.type: Easing.OutBack } } }
             MouseArea { id: lm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: { Sfx.play("click"); vb.run("\"$HOME/.local/bin/rice-launch\"") } }
         }
@@ -319,13 +321,13 @@ PanelWindow {
                     readonly property bool act: Wm.focusedId === wid
                     readonly property bool occ: Wm.occupied(wid)
                     width: vb.barW - 10; height: act ? 34 : 16
-                    Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
                     Rectangle {
                         anchors.centerIn: parent
                         width: act ? 10 : (occ ? 9 : 6); height: act ? parent.height - 6 : width; radius: Look.sq ? 0 : (width / 2)
                         color: act ? (vb.goo ? gp.primary : vb.fg) : (occ ? vb.fg : vb.dim)
                         opacity: act ? 1 : (occ ? 0.75 : 0.35)
-                        Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                        Behavior on height { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
                     }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Wm.goWs(wid) }
                 }
@@ -365,7 +367,7 @@ PanelWindow {
                     id: ti
                     width: vb.barW - 10; height: 24
                     IconImage { anchors.centerIn: parent; implicitSize: Math.min(20, vb.bc.tray_size ? vb.bc.tray_size : 18); source: Icons.src(modelData.icon)
-                        scale: tm.containsMouse ? 1.15 : 1; Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } } }
+                        scale: tm.containsMouse ? 1.15 : 1; Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140); easing.type: Easing.OutBack } } }
                     MouseArea {
                         id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton

@@ -1,0 +1,9 @@
+{
+ "bar": "bars",
+ "bar_size": "small",
+ "edge": false,
+ "lyrics": false,
+ "cover": false,
+ "beat": false,
+ "island": false
+}

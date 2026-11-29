@@ -1,0 +1,1 @@
+../../rice-settings/Fonts.qml

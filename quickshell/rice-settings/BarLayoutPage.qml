@@ -3,7 +3,7 @@ import Quickshell.Io
 import QtQuick
 
 // Settings > Bar layout: drag the modules of the DarkShadow bar between left, center and right,
-// reorder them, or hide them.
+// reorder them, group them into pills, or hide them.
 Item {
     id: page
     property var ctl
@@ -16,37 +16,71 @@ Item {
         "island": ["\udb80\udd50", "Island (clock)"], "visualizer": ["\udb81\udc7d", "Visualizer"],
         "weather": ["\udb81\udd99", "Weather"], "sysmon": ["\udb80\udd28", "System (CPU, RAM, disk)"], "music": ["\udb81\udf5a", "Music (player card)"], "focus": ["\udb84\udfab", "Focus (work and break timer)"]
     })
-    readonly property var subsAll: []
+    readonly property var regions: ["left", "center", "right"]
     readonly property var defaults: ({
         left: ["launcher", "workspaces", "title"], center: ["island"],
         right: ["music", "tray", "volume", "bluetooth", "network", "battery", "notifications", "power"]
     })
+    readonly property bool vertical: qb.position === "left" || qb.position === "right"
 
-    // the bar's settings (rice-bar)
     property var qb: ({})
-    function qrun(args) {
-        Quickshell.execDetached(["bash", "-c", "\"$HOME/.local/bin/rice-bar\" \"$@\"", "_"].concat(args.map(function(a) { return String(a) })))
-    }
+    property var lay: ({ left: [], center: [], right: [], available: [], groups: {} })
+    property var pendingLayout: null
+    readonly property string barTool: Quickshell.env("HOME") + "/.local/bin/rice-bar"
+
     Process {
         id: qproc
-        command: ["bash", "-c", "\"$HOME/.local/bin/rice-bar\" state 2>/dev/null"]
+        command: [page.barTool, "state"]
         running: true
-        stdout: StdioCollector { onStreamFinished: { try { page.qb = JSON.parse(text); page.pull() } catch (e) { } } }
-    }
-
-    // local copy so drops show at once; refreshed from Settings state when not dragging
-    property var lay: ({ left: [], center: [], right: [], available: [] })
-    property var apps: []
-    function pull() {
-        if (dragName !== "") return
-        if (qb.layout) {
-            const l = JSON.parse(JSON.stringify(qb.layout))
-            for (const z of ["left", "center", "right", "available"]) l[z] = (l[z] || []).map(function(m) { return m === "clock" ? "island" : m })
-                .filter(function(m, i, a) { return a.indexOf(m) === i })
-            lay = l
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    page.qb = JSON.parse(text)
+                    if (!writer.running && !page.pendingLayout && page.dragName === "" && page.qb.layout)
+                        page.lay = Object.assign({ groups: {} }, page.qb.layout)
+                } catch (_) { }
+            }
         }
     }
-    Component.onCompleted: pull()
+    onVisibleChanged: if (visible && !writer.running) qproc.running = true
+
+    Process {
+        id: writer
+        onExited: function(code) {
+            if (page.pendingLayout) Qt.callLater(page.flushLayout)
+            else if (code !== 0) {
+                page.ctl.status = I18n.t("Could not save the bar layout")
+                qproc.running = true
+            }
+        }
+    }
+
+    function flushLayout() {
+        if (writer.running || !pendingLayout) return
+        writer.command = [barTool, "layout-set", JSON.stringify(pendingLayout)]
+        pendingLayout = null
+        writer.running = true
+    }
+
+    function saveLayout(next, status) {
+        lay = next
+        pendingLayout = next
+        flushLayout()
+        ctl.status = status || I18n.t("Applied")
+    }
+
+    function replaceLayout(layout, status) {
+        const next = { left: layout.left.slice(), center: layout.center.slice(), right: layout.right.slice(), groups: {} }
+        const used = next.left.concat(next.center, next.right)
+        next.available = Object.keys(info).filter(module => !used.includes(module))
+        saveLayout(next, status)
+    }
+
+    function groupsFor(zone) {
+        if (Array.isArray(lay.groups[zone])) return lay.groups[zone]
+        const modules = lay[zone]
+        return qb.style === "pills" ? modules.map(module => [module]) : modules.length ? [modules] : []
+    }
 
     // ready-made layouts (the island in the middle is the clock and everything that happens)
     readonly property var presets: [
@@ -62,25 +96,16 @@ Item {
           l: { left: [], center: ["workspaces", "island", "volume", "network", "battery"], right: [] } }
     ]
     function same(a, b) { return JSON.stringify(a || []) === JSON.stringify(b || []) }
-    function isPreset(l) { return same(lay.left, l.left) && same(lay.center, l.center) && same(lay.right, l.right) }
-    function usePreset(pr) {
-        const n = { left: pr.l.left.slice(), center: pr.l.center.slice(), right: pr.l.right.slice() }
-        const used = n.left.concat(n.center, n.right)
-        n.available = Object.keys(info).filter(function(k) { return used.indexOf(k) < 0 })
-        lay = n
-        page.qrun(["layout-set", JSON.stringify({ left: n.left, center: n.center, right: n.right })])
-        page.ctl.status = I18n.t("Bar layout: ") + pr.n
+    function isPreset(l) {
+        return Object.keys(lay.groups).length === 0 && regions.every(zone => same(lay[zone], l[zone]))
     }
+    function usePreset(pr) { replaceLayout(pr.l, I18n.t("Bar layout: ") + I18n.t(pr.n)) }
 
     function chip(n) {
-        let i = info[n]
-        if (!i) i = ["•", n]
-        return { name: n, icon: i[0], label: i[1] }
+        const i = info[n] || ["•", n]
+        return { name: n, icon: i[0], label: I18n.t(i[1]) }
     }
-    function chips(list) { return (list || []).map(chip) }
-    // room a zone needs for its icons, so nothing wraps onto a second line
-    function need(list) { const n = (list || []).length; return n * 42 + 24 }
-    readonly property var subHidden: subsAll.filter(function(s) { return apps.indexOf(s) < 0 })
+    function chips(list) { return list.map(chip) }
 
     // ---------------- drag and drop ----------------
     property string dragName: ""
@@ -88,12 +113,13 @@ Item {
     property string dragFrom: ""
     property string overZone: ""
     property int overIndex: -1
+    property string overJoin: ""
     property real gx: 0
     property real gy: 0
     property real offX: 0
     property real offY: 0
+    readonly property alias dragIcon: ghost.icon
     readonly property var zonesMod: [zLeft, zCenter, zRight, zHidden]
-    readonly property var zonesSub: []
 
     function startDrag(c, x, y, ox, oy) {
         dragName = c.name; dragKind = c.kind; dragFrom = c.zone
@@ -101,15 +127,15 @@ Item {
         offX = ox; offY = oy
         moveDrag(x, y)
     }
-    function moveDrag(x, y) {
+    function moveDrag(x, y, scroll) {
         gx = x; gy = y
         // near the top or the bottom of the page while dragging: the page scrolls, so a module can go from
         // "Not on the bar" up to the bar (and back) on a small window too
-        if (dragName !== "" && scroller.contentHeight > scroller.height) {
+        if (scroll !== false && dragName !== "" && scroller.contentHeight > scroller.height) {
             if (y < 70) scroller.contentY = Math.max(0, scroller.contentY - 24)
             else if (y > height - 70) scroller.contentY = Math.min(scroller.contentHeight - scroller.height, scroller.contentY + 24)
         }
-        const zs = dragKind === "sub" ? zonesSub : zonesMod
+        const zs = zonesMod
         let hit = null
         for (let i = 0; i < zs.length; i++) {
             const p = zs[i].mapFromItem(page, x, y)
@@ -117,28 +143,49 @@ Item {
         }
         if (hit) {
             const p = hit.mapFromItem(page, x, y)
+            if (scroll !== false) hit.scrollForDrag(p.x)
+            const target = hit.dropTarget(p.x, p.y, dragName)
             overZone = hit.zone
-            overIndex = hit.indexAt(p.x, p.y)
-        } else { overZone = ""; overIndex = -1 }
+            overIndex = target.index
+            overJoin = target.join
+        } else { overZone = ""; overIndex = -1; overJoin = "" }
     }
-    function cancelDrag() { dragName = ""; dragKind = ""; overZone = ""; overIndex = -1 }
+    function cancelDrag() { dragName = ""; dragKind = ""; overZone = ""; overIndex = -1; overJoin = "" }
     function endDrag(x, y) {
-        moveDrag(x, y)
-        const name = dragName, kind = dragKind, from = dragFrom, to = overZone
-        let idx = overIndex
+        moveDrag(x, y, false)
+        const name = dragName, from = dragFrom, to = overZone, at = overIndex, join = overJoin
         cancelDrag()
-        if (to === "") return
-        if (kind === "mod") {
-            const n = JSON.parse(JSON.stringify(lay))
-            const src = n[from] || []
-            const at = src.indexOf(name)
-            if (from === to && at >= 0 && at < idx) idx -= 1   // same list: the gap closes first
-            for (const z of ["left", "center", "right", "available"]) n[z] = (n[z] || []).filter(function(m) { return m !== name })
-            n[to].splice(Math.max(0, Math.min(idx, n[to].length)), 0, name)
-            lay = n
-            page.qrun(["layout-set", JSON.stringify({ left: n.left, center: n.center, right: n.right })])
-            page.ctl.status = to === "available" ? chip(name).label + I18n.t(" hidden") : chip(name).label + I18n.t(" moved")
+        if (to === "" || !lay[from].includes(name)) return
+
+        const next = JSON.parse(JSON.stringify(lay))
+        const before = next[to].slice(at).find(module => module !== name)
+        if (to !== "available" && !next.groups[to]) next.groups[to] = groupsFor(to).map(group => group.slice())
+        next[from] = next[from].filter(module => module !== name)
+        if (next.groups[from]) {
+            next.groups[from] = next.groups[from].map(group => group.filter(module => module !== name))
+                .filter(group => group.length)
         }
+        const index = before ? next[to].indexOf(before) : next[to].length
+        next[to].splice(index, 0, name)
+        if (to !== "available") {
+            const groups = next.groups[to]
+            const match = groups.find(group => group.includes(join))
+            if (match) {
+                const at = match.indexOf(before)
+                match.splice(at < 0 ? match.length : at, 0, name)
+            } else {
+                const groupIndex = groups.findIndex(group => group.includes(before))
+                if (groupIndex < 0) groups.push([name])
+                else {
+                    const group = groups[groupIndex]
+                    const at = group.indexOf(before)
+                    if (at === 0) groups.splice(groupIndex, 0, [name])
+                    else groups.splice(groupIndex + 1, 0, [name], group.splice(at))
+                }
+            }
+            if (from === to && same(next[to], lay[to]) && same(groups, groupsFor(to))) return
+        } else if (from === to && same(next[to], lay[to])) return
+        saveLayout(next, to === "available" ? chip(name).label + I18n.t(" hidden") : chip(name).label + I18n.t(" moved"))
     }
 
     // V5.01: the page scrolls (Not on the bar sat below the window: only a bigger window showed it), and it stands
@@ -204,9 +251,9 @@ Item {
                     }
                     Column {
                         x: 16; y: 52; width: parent.width - 32; spacing: 3
-                        T { text: modelData.n; font.pixelSize: 14; font.bold: true; color: pc.on ? M3.inkPrimaryC : M3.ink }
+                        T { text: I18n.t(modelData.n); font.pixelSize: 14; font.bold: true; color: pc.on ? M3.inkPrimaryC : M3.ink }
                         T { kind: "reading"; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                            text: modelData.d; font.pixelSize: 11; color: pc.on ? M3.inkPrimaryC : M3.inkDim }
+                            text: I18n.t(modelData.d); font.pixelSize: 11; color: pc.on ? M3.inkPrimaryC : M3.inkDim }
                     }
                     MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.usePreset(modelData) }
                 }
@@ -215,101 +262,108 @@ Item {
 
         SectionTitle {
             text: I18n.t("Bar layout")
-            sub: I18n.t("Drag a module to move it. Drop it between others to change the order, or into \"Not on the bar\" to hide it. ")
+            sub: I18n.t("Drag a module close to another to share its pill. Drop it farther away for its own pill.")
         }
 
-        // ---------- the bar ----------
         Rectangle {
             width: parent.width
             height: 128
-            radius: M3.sq ? 0 : (M3.rL)
-            border.width: 0
-            border.color: M3.outlineVariant
+            radius: M3.sq ? 0 : M3.rL
             gradient: Gradient {
                 GradientStop { position: 0; color: M3.stageTop }
                 GradientStop { position: 1; color: M3.stageBottom }
             }
+
             Rectangle {
                 id: barBg
                 x: 10; y: 12
                 width: parent.width - 20
-                height: 70
-                radius: M3.sq ? 0 : (14)
-                color: Qt.rgba(0.04, 0.04, 0.05, 0.92)
+                height: 74
+                radius: M3.sq ? 0 : Math.round(14 * M3.shapeK)
+                color: M3.alpha(M3.surface, page.ctl.flat || M3.minSolid ? 1 : Number(page.qb.opacity ?? 0.72))
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.07)
+
                 Row {
+                    id: preview
                     anchors.fill: parent
                     anchors.margins: 4
                     spacing: 4
+                    readonly property real leftNeed: Math.max(120, zLeft.idealWidth)
+                    readonly property real rightNeed: Math.max(120, zRight.idealWidth)
+                    readonly property real centerNeed: Math.max(72, Math.min(zCenter.idealWidth, width * 0.55))
+                    readonly property real sideScale: Math.min(1, Math.max(0, width - centerNeed - 2 * spacing) / (leftNeed + rightNeed))
+
                     LayoutZone {
                         id: zLeft
-                        compact: true
-                        zone: "left"; title: "LEFT"; page: page
-                        width: Math.max(130, page.need(page.lay.left)); height: parent.height
-                        items: page.chips(page.lay.left)
-                        align: Qt.AlignLeft
+                        zone: "left"; title: I18n.t(page.vertical ? "Top zone" : "Left zone"); page: page
+                        compact: true; showPills: true
+                        width: preview.leftNeed * preview.sideScale; height: parent.height
+                        items: page.chips(page.lay.left); groups: page.groupsFor(zone)
                     }
                     LayoutZone {
                         id: zCenter
-                        compact: true
-                        zone: "center"; title: I18n.t("CENTER"); page: page
-                        width: Math.max(70, parent.width - 8 - zLeft.width - zRight.width); height: parent.height
-                        items: page.chips(page.lay.center)
+                        zone: "center"; title: I18n.t("Center zone"); page: page
+                        compact: true; showPills: true
                         align: Qt.AlignHCenter
+                        width: parent.width - zLeft.width - zRight.width - 2 * preview.spacing; height: parent.height
+                        items: page.chips(page.lay.center); groups: page.groupsFor(zone)
                     }
                     LayoutZone {
                         id: zRight
-                        compact: true
-                        zone: "right"; title: I18n.t("RIGHT"); page: page
-                        width: Math.max(130, page.need(page.lay.right)); height: parent.height
-                        items: page.chips(page.lay.right)
+                        zone: "right"; title: I18n.t(page.vertical ? "Bottom zone" : "Right zone"); page: page
+                        compact: true; showPills: true
                         align: Qt.AlignRight
+                        width: preview.rightNeed * preview.sideScale; height: parent.height
+                        items: page.chips(page.lay.right); groups: page.groupsFor(zone)
                     }
                 }
             }
-            // names, in order, under each part of the bar
+
             Item {
                 x: barBg.x + 4; y: barBg.y + barBg.height + 10
                 width: barBg.width - 8; height: 16
                 component Names: T {
                     property var list: []
-                    text: list.map(function(m) { return page.chip(m).label }).join("  ·  ")
+                    text: list.map(module => page.chip(module).label).join("  ·  ")
                     font.pixelSize: 10
                     color: M3.inkDim
                     elide: Text.ElideRight
                 }
-                Names { list: page.lay.left || []; x: 0; width: zLeft.width; horizontalAlignment: Text.AlignLeft; leftPadding: 10 }
-                Names { list: page.lay.center || []; x: zLeft.width + 4; width: zCenter.width; horizontalAlignment: Text.AlignHCenter }
-                Names { list: page.lay.right || []; x: zLeft.width + zCenter.width + 8; width: zRight.width; horizontalAlignment: Text.AlignRight; rightPadding: 10 }
+                Names { list: page.lay.left; width: zLeft.width; leftPadding: 10 }
+                Names { list: page.lay.center; x: zCenter.x; width: zCenter.width; horizontalAlignment: Text.AlignHCenter }
+                Names { list: page.lay.right; x: zRight.x; width: zRight.width; horizontalAlignment: Text.AlignRight; rightPadding: 10 }
             }
         }
 
-        SectionTitle { text: I18n.t("Not on the bar"); sub: I18n.t("Drag one up to add it.") }
+        SectionTitle { text: I18n.t("Not on the bar"); sub: I18n.t("Drag here to hide a module, or drag one back to the bar.") }
         LayoutZone {
             id: zHidden
             zone: "available"; page: page; wrap: true
-            // as tall as its modules need (they wrap onto more lines; they spilled out of a fixed 70 px)
             width: parent.width; height: Math.max(70, flow.implicitHeight + 34)
             color: hot ? Qt.rgba(1, 1, 1, 0.06) : M3.surfaceLow
             border.color: hot ? Qt.rgba(1, 1, 1, 0.35) : M3.outlineVariant
             items: page.chips(page.lay.available)
         }
 
-        Row {
+        Flow {
+            width: parent.width
             spacing: 10
             topPadding: 6
             Btn {
+                text: I18n.t("Reset pill groups")
+                icon: ""
+                enabled: Object.keys(page.lay.groups).length > 0
+                onClicked: page.saveLayout(Object.assign({}, page.lay, { groups: {} }))
+            }
+            Btn {
                 text: I18n.t("Default layout")
                 icon: ""
-                onClicked: {
-                    const n = { left: page.defaults.left.slice(), center: page.defaults.center.slice(), right: page.defaults.right.slice(), available: [] }
-                    page.lay = n
-                    page.qrun(["layout-reset"])
-                    page.ctl.status = I18n.t("Default layout")
-                }
+                onClicked: page.replaceLayout(page.defaults, I18n.t("Default layout"))
             }
         }
+
+
     }
 
     }
@@ -319,21 +373,21 @@ Item {
         id: ghost
         property string icon: ""
         property string label: ""
-        visible: page.dragName !== ""
+        visible: page.dragName !== "" && (page.overZone === "" || page.overZone === "available")
         x: page.gx - page.offX
         y: page.gy - page.offY
         z: 100
         height: 36
         width: grow.implicitWidth + 26
-        radius: M3.sq ? 0 : (11)
-        color: "#F6F5F4"
+        radius: M3.sq ? 0 : Math.round(11 * M3.shapeK)
+        color: M3.inverseSurface
         scale: 1.06
         Row {
             id: grow
             anchors.centerIn: parent
             spacing: 8
-            T { kind: "icon"; text: ghost.icon; font.pixelSize: 14; color: "#0d0d0d"; anchors.verticalCenter: parent.verticalCenter }
-            T { text: ghost.label; font.pixelSize: 12; font.bold: true; color: "#0d0d0d"; anchors.verticalCenter: parent.verticalCenter }
+            T { kind: "icon"; text: ghost.icon; font.pixelSize: 14; color: M3.surface; anchors.verticalCenter: parent.verticalCenter }
+            T { text: ghost.label; font.pixelSize: 12; font.bold: true; color: M3.surface; anchors.verticalCenter: parent.verticalCenter }
         }
     }
 }

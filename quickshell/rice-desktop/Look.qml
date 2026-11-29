@@ -42,10 +42,27 @@ Singleton {
     // progress lines and rings: wavy or flat, and how thick (Settings > Appearance > Components; settings-app.json)
     property bool wavy: true
     property real waveThick: 4
+    property real sliderThick: 1
+    property bool switchIcons: true
+    function applyComponents(prefs) {
+        const slider = Number(prefs.sliderThick)
+        const progress = Number(prefs.progressThick)
+        sliderThick = prefs.sliderThick != null && Number.isFinite(slider) ? Math.max(0.6, Math.min(1.6, slider)) : 1
+        waveThick = prefs.progressThick != null && Number.isFinite(progress) ? Math.max(2, Math.min(8, progress)) : 4
+        wavy = prefs.wavy !== false
+        switchIcons = prefs.switchIcons !== false
+        shape = typeof prefs.accentShape === "string" && prefs.accentShape !== "" ? prefs.accentShape : "verysunny"
+    }
     // Material 3 motion curves for the panels: in on emphasized-decelerate, out on emphasized-accelerate
     readonly property var decel: [0.05, 0.7, 0.1, 1, 1, 1]
     readonly property var accel: [0.3, 0, 0.8, 0.15, 1, 1]
     readonly property var emph: [0.2, 0, 0, 1, 1, 1]
+    // The window motion selected in DarkShadow Settings, resolved by rice-niri.
+    property var panelMotion: null
+    readonly property bool motionEnabled: panelMotion?.enabled !== false
+    function motionDuration(ms) {
+        return motionEnabled ? Math.round(ms * (panelMotion?.slowdown ?? 1)) : 0
+    }
     // the accent color of your theme (Waybar colors), used by the Google style and the visualizer
     property color accent: "#9ec9bd"
     // V4.92: a new wallpaper's colors flow in over 0.7 s (not on the first read at start)

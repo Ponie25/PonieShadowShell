@@ -49,6 +49,13 @@ Item {
         return page.ctl && page.ctl.osGlyph ? page.ctl.osGlyph() : "\uf17c"
     }
     readonly property var lay: qb.layout ? qb.layout : ({ left: [], center: [], right: [] })
+    readonly property string barStyle: v("style", "dynamic")
+    readonly property string barPosition: v("position", "top")
+    readonly property bool vertical: barPosition === "left" || barPosition === "right"
+    readonly property int defaultWindowGap: {
+        if (barStyle === "flat" || (!vertical && barStyle === "frame")) return 0
+        return !vertical && barStyle === "edge" ? 3 : 8
+    }
 
     Flickable {
         id: flick
@@ -84,41 +91,62 @@ Item {
                     GradientStop { position: 0; color: M3.stageTop }
                     GradientStop { position: 1; color: M3.stageBottom }
                 }
-                readonly property string sty: { const x = page.v("style", "dynamic"); return x === "google" || x === "frame" || x === "floating" ? "dynamic" : x }
-                readonly property bool atTop: page.v("position", "top") === "top"
+                readonly property string sty: { const x = page.barStyle; return x === "google" || x === "frame" || x === "floating" ? "dynamic" : x }
+                readonly property bool atTop: page.barPosition === "top"
                 readonly property real alpha: page.v("opacity", 0.72)
                 readonly property real h: 30 + (page.v("height", 38) - 38) * 0.5
                 readonly property color pill: Qt.rgba(0.05, 0.05, 0.05, Math.min(1, alpha + 0.12))
 
-                Rectangle { x: 60; y: prev.atTop ? 60 : 18; width: prev.width - 120; height: 50; radius: M3.sq ? 0 : (10); color: Qt.rgba(1, 1, 1, 0.05) }
+                Rectangle {
+                    x: 60
+                    y: prev.atTop ? pbar.y + pbar.height + windowGapSlider.shown : pbar.y - height - windowGapSlider.shown
+                    width: prev.width - 120; height: 50
+                    radius: M3.sq ? 0 : 10
+                    color: Qt.rgba(1, 1, 1, 0.05)
+                }
 
-                // a zone: chips in a row, with or without a pill behind
-                component PZone: Rectangle {
+                component PZone: Item {
                     id: pz
+                    required property string side
                     property var mods: []
                     property bool soft: false
+                    readonly property var customGroups: (page.lay.groups || {})[side]
+                    readonly property var groups: customGroups || (prev.sty === "pills" ? mods.map(m => [m]) : [mods])
                     visible: mods.length > 0
                     height: prev.h
-                    implicitWidth: pr.width + (soft ? 18 : 0)
+                    implicitWidth: sections.width
                     width: implicitWidth
-                    radius: M3.sq ? 0 : (height / 2)
-                    color: soft ? prev.pill : "transparent"
-                    border.width: soft ? 1 : 0
-                    border.color: Qt.rgba(1, 1, 1, 0.1)
                     Row {
-                        id: pr
+                        id: sections
                         anchors.centerIn: parent
-                        spacing: prev.sty === "pills" ? 6 : 10
+                        spacing: 6
                         Repeater {
-                            model: pz.mods
+                            model: pz.groups
                             delegate: Rectangle {
-                                readonly property bool pl: prev.sty === "pills"
-                                height: prev.h; width: pg.implicitWidth + (pl ? 18 : 0); radius: M3.sq ? 0 : (height / 2)
-                                color: pl ? prev.pill : "transparent"
-                                border.width: pl ? 1 : 0; border.color: Qt.rgba(1, 1, 1, 0.1)
-                                T { id: pg; anchors.centerIn: parent; kind: modelData === "clock" || modelData === "battery" || modelData === "workspaces" ? "" : "icon"
-                                    text: modelData === "workspaces" ? page.wsText : modelData === "launcher" ? page.logoGlyph : (page.glyph[modelData] !== undefined ? page.glyph[modelData] : "•")
-                                    font.pixelSize: 12; color: "#e8e8ec" }
+                                id: group
+                                required property var modelData
+                                readonly property bool capsule: !!pz.customGroups || pz.soft || prev.sty === "pills"
+                                width: modules.width + (capsule ? 18 : 0)
+                                height: pz.height
+                                radius: M3.sq ? 0 : height / 2
+                                color: capsule ? prev.pill : "transparent"
+                                border.width: capsule ? 1 : 0
+                                border.color: Qt.rgba(1, 1, 1, 0.1)
+                                Row {
+                                    id: modules
+                                    anchors.centerIn: parent
+                                    spacing: 10
+                                    Repeater {
+                                        model: group.modelData
+                                        delegate: T {
+                                            kind: modelData === "clock" || modelData === "battery" || modelData === "workspaces" ? "" : "icon"
+                                            text: modelData === "workspaces" ? page.wsText : modelData === "launcher" ? page.logoGlyph
+                                                : page.glyph[modelData] || "•"
+                                            font.pixelSize: 12
+                                            color: "#e8e8ec"
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -127,9 +155,10 @@ Item {
                 Item {
                     id: pbar
                     readonly property bool flat: prev.sty === "flat"
+                    readonly property real edgeGap: page.defaultWindowGap
                     x: flat ? 0 : 12; width: parent.width - (flat ? 0 : 24)
                     height: prev.h
-                    y: prev.atTop ? (flat ? 0 : 10) : parent.height - height - (flat ? 0 : 10)
+                    y: prev.atTop ? edgeGap : parent.height - height - edgeGap
                     Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                     Rectangle {
                         anchors.fill: parent
@@ -148,20 +177,20 @@ Item {
                             visible: modelData.visible
                             x: index === 0 ? -12 : modelData.x - 8
                             width: index === 0 ? modelData.x + modelData.width + 20 : (index === 2 ? pbar.width - modelData.x + 20 : modelData.width + 16)
-                            y: prev.atTop ? -10 : -4; height: prev.h + 14
+                            y: prev.atTop ? -pbar.edgeGap : -4; height: prev.h + pbar.edgeGap + 4
                             radius: M3.sq ? 0 : (12)
                             color: Qt.darker(prev.pill, 1.4)
                         }
                     }
-                    PZone { id: pl0; x: pbar.edge; mods: page.lay.left || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge" }
+                    PZone { id: pl0; side: "left"; x: pbar.edge; mods: page.lay.left || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge" }
                     // notch: the middle grows out of the screen edge
-                    PZone { id: pc0; x: (pbar.width - width) / 2; mods: page.lay.center || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge"
+                    PZone { id: pc0; side: "center"; x: (pbar.width - width) / 2; mods: page.lay.center || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge"
                         readonly property bool notch: prev.sty === "notch"
-                        y: notch ? (prev.atTop ? -10 : 0) : 0
-                        height: notch ? prev.h + 10 : prev.h
+                        y: notch && prev.atTop ? -pbar.edgeGap : 0
+                        height: notch ? prev.h + pbar.edgeGap : prev.h
                         width: implicitWidth + (notch ? 30 : 0)
-                        radius: M3.sq ? 0 : (notch ? 14 : height / 2) }
-                    PZone { id: pr0; x: pbar.width - width - pbar.edge; mods: page.lay.right || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge" }
+                    }
+                    PZone { id: pr0; side: "right"; x: pbar.width - width - pbar.edge; mods: page.lay.right || []; soft: prev.sty === "islands" || prev.sty === "notch" || prev.sty === "dynamic" || prev.sty === "edge" }
                 }
                 T { text: I18n.t("Preview"); font.pixelSize: 10; color: M3.inkDim; anchors.right: parent.right; anchors.rightMargin: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 8 }
             }
@@ -175,7 +204,7 @@ Item {
                 Column {
                     anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 3
                     T { text: I18n.t("Bar layout"); font.pixelSize: 14; font.bold: true }
-                    T { kind: "reading"; text: I18n.t("Drag modules around: left, center, right, order"); color: M3.inkDim; font.pixelSize: 12 }
+                    T { kind: "reading"; text: I18n.t("Arrange modules and edit their pill groups"); color: M3.inkDim; font.pixelSize: 12 }
                 }
                 T { kind: "icon"; anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter; text: ""; color: M3.inkDim }
                 MouseArea { id: blMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.ctl.page = 3 }
@@ -247,6 +276,15 @@ Item {
                 options: [ { label: I18n.t("Top"), value: "top" }, { label: I18n.t("Bottom"), value: "bottom" }, { label: I18n.t("Left"), value: "left" }, { label: I18n.t("Right"), value: "right" } ]
                 dflt: "top"; current: page.v("position", "top")
                 onChosen: function(x) { page.setv("position", x) }
+            }
+            SliderRow {
+                id: windowGapSlider
+                label: I18n.t(page.barPosition === "top" ? "Bottom margin of the bar" : "Gap towards windows")
+                desc: I18n.t("Extra space between the bar and the window area")
+                from: 0; to: 24; step: 1; unit: " px"
+                dflt: page.defaultWindowGap
+                value: Number.isFinite(page.qb.window_gap) ? page.qb.window_gap : dflt
+                onCommitted: function(x) { page.setv("window_gap", Math.round(x)) }
             }
             SegRow {
                 label: I18n.t("Size")

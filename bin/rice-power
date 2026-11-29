@@ -11,9 +11,10 @@ if [ "${1:-}" = lock ]; then
   fi
   exit 0
 fi
-if pgrep -f "quickshell/rice-desktop" >/dev/null 2>&1; then
-  mkdir -p "$HOME/.cache/rice"
-  printf '%s %s\n' "$(date +%s.%N)" "${1:-0} ${2:-}" >"$HOME/.cache/rice/power-open"
-else
-  exec "$0" lock
+# Quickshell may restart with no config path in its process arguments.
+if [[ $(qs list -p "$HOME/.config/quickshell/rice-desktop" 2>/dev/null) != "Instance "* ]]; then
+  echo "The session menu requires a running desktop shell." >&2
+  exit 1
 fi
+mkdir -p "$HOME/.cache/rice"
+printf '%s %s\n' "$(date +%s.%N)" "${1:-0} ${2:-}" >"$HOME/.cache/rice/power-open"

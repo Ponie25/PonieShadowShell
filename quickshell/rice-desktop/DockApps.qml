@@ -13,27 +13,19 @@ PanelWindow {
     property real t: 0
     // the pointer is on the menu's card: the dock waits to slide away while that is true
     property bool overPanel: false
-    Behavior on t { NumberAnimation { duration: am.open ? 560 : 200; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(am.open ? 560 : 200); easing.type: Easing.Linear } }
     readonly property real et: 1 - Math.pow(1 - t, 4)
     onOpenChanged: { t = open ? 1 : 0; if (open) { search.text = ""; search.forceActiveFocus() } }
     function stg(i) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, (t - 0.1 - Math.min(i, 20) * 0.02) / 0.5)), 4) }
 
     readonly property string edge: dock ? dock.edge : "bottom"
-    readonly property var pinnedIds: dock && dock.dc.apps ? dock.dc.apps : []
+    readonly property var pinnedIds: dock && dock.config.apps ? dock.config.apps : []
     NPal { id: pal; theme: "shell"; alpha: dock ? Math.min(1, dock.alpha + 0.12) : 0.9 }
 
     function idOf(e) { return (e.id || "").replace(/\.desktop$/, "") }
     function isPinned(e) { const i = idOf(e); return pinnedIds.indexOf(i) >= 0 }
     function togglePin(e) {
-        const i = idOf(e)
-        const pinned = isPinned(e)
-        Quickshell.execDetached(["bash", "-c", "\"$HOME/.local/bin/desktop-set\" \"$1\" \"$2\"", "_", pinned ? "dock-unpin" : "dock-pin", i])
-        // show it at once; desktop.json brings the same list back in a moment
-        if (dock) {
-            const n = JSON.parse(JSON.stringify(dock.dc))
-            n.apps = pinned ? (n.apps || []).filter(function(x) { return x !== i }) : (n.apps || []).concat([i])
-            dock.dc = n
-        }
+        if (dock) dock.setPin(idOf(e), !isPinned(e))
     }
     readonly property var apps: {
         const l = DesktopEntries.applications.values.filter(function(e) { return !e.noDisplay })
@@ -51,9 +43,9 @@ PanelWindow {
 
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind the card (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: am; items: [panel]; radius: Look.sq ? 0 : (panel.radius); on: am.open && am.et > 0.94 }
+    NiriBlur { win: am; items: [panel]; radius: Look.sq ? 0 : (panel.radius); on: am.open && am.et > 0.94; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -119,7 +111,7 @@ PanelWindow {
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 4; radius: Look.sq ? 0 : (22)
                     color: cm.containsMouse ? pal.card : "transparent"
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
                 }
                 Item {
                     anchors.horizontalCenter: parent.horizontalCenter; y: 14
@@ -127,7 +119,7 @@ PanelWindow {
                     // V4.89: drawn like the dock draws its apps (Edit mode > Icons)
                     AppIcon { anchors.centerIn: parent; size: am.dock && am.dock.shape !== "" ? 56 : 44
                         name: modelData.icon || ""; keys: [modelData.id, modelData.name]
-                        look: am.dock ? am.dock.look : "original"; shape: am.dock ? am.dock.shape : ""; colors: pal
+                        look: am.dock ? am.dock.look : "original"; cropCircle: !!am.dock && am.dock.cropCircle; shape: am.dock ? am.dock.shape : ""; colors: pal
                         hover: cm.containsMouse; pressed: cm.pressed }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 76; width: parent.width - 14; horizontalAlignment: Text.AlignHCenter

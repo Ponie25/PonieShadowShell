@@ -1,0 +1,1 @@
+../../rice-settings/I18n.qml

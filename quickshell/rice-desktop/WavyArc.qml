@@ -16,7 +16,7 @@ Item {
     // was a picture drawn by the processor up to 240 times a second for every moving wave: V4.84)
     Timer {
         interval: 50; repeat: true      // V4.96: 20 a second (a canvas drawn by the processor)
-        running: wa.visible && wa.moving && wa.wavy && !Look.lite
+        running: wa.visible && wa.moving && wa.wavy && Look.motionEnabled && !Look.lite
         onTriggered: wa.phase = (Date.now() % 2200) / 2200 * Math.PI * 2
     }
     onPhaseChanged: cv.requestPaint()
@@ -32,6 +32,7 @@ Item {
             const c = getContext("2d"); c.reset()
             const t = wa.thick, amp = wa.wavy ? 1.6 + t * 0.35 : 0
             const cx = width / 2, cy = height / 2, r = Math.min(width, height) / 2 - t / 2 - amp - 1
+            if (r <= 0) return
             const f = Math.max(0.004, Math.min(1, wa.value)), s = -Math.PI / 2, len = Math.PI * 2 * f
             c.lineCap = "round"; c.lineWidth = t
             if (f < 0.99) {

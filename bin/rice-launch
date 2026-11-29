@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open the DarkShadow Launcher (built into the shell); the same key closes it again.
-# When the shell is not running it starts it first.
-if ! pgrep -f "quickshell/rice-desktop" >/dev/null 2>&1; then
+# Quickshell can restart with no config path in its process arguments.
+if [[ $(qs list -p "$HOME/.config/quickshell/rice-desktop" 2>/dev/null) != "Instance "* ]]; then
   "$HOME/.local/bin/rice-desktop" start >/dev/null 2>&1
   sleep 1.2
 fi

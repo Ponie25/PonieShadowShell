@@ -16,11 +16,12 @@ Item {
     property var np: null                // NPal
     readonly property bool vert: host ? host.vert : false
     readonly property real tile: host ? host.tile : 40
+    readonly property real pillSize: host && host.grouped ? host.groupThickness : tile
     // a module with nothing to show (no battery) takes no room
     readonly property bool shown: kind !== "battery" || hasBatt
     visible: shown
-    width: !shown ? 0 : (vert ? tile : Math.max(tile, body.implicitWidth + 24))
-    height: !shown ? 0 : (vert ? Math.max(tile, body.implicitHeight + 18) : tile)
+    width: !shown ? 0 : (vert ? pillSize : Math.max(pillSize, body.implicitWidth + 24))
+    height: !shown ? 0 : (vert ? Math.max(pillSize, body.implicitHeight + 18) : pillSize)
 
     function run(c) { Quickshell.execDetached(["bash", "-c", c]) }
     // where the module is on the screen (the Wi-Fi, Bluetooth and session menus open there)
@@ -68,8 +69,8 @@ Item {
     // ---------- the pill ----------
     Rectangle {
         anchors.fill: parent
-        radius: Look.sq ? 0 : (Math.min(width, height) / 2 > 22 ? 22 : Math.min(width, height) / 2)
-        color: ma.containsMouse ? dm.np.cardHi : dm.np.card
+        radius: Look.sq ? 0 : Math.min(Math.min(width, height) / 2, dm.host && dm.host.grouped ? Infinity : 22)
+        color: dm.host ? dm.host.buttonFill(false, ma.containsMouse) : "transparent"
         Behavior on color { ColorAnimation { duration: 140 } }
         scale: ma.pressed ? 0.94 : 1
         Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }

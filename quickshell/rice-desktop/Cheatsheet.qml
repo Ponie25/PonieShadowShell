@@ -13,7 +13,7 @@ PanelWindow {
     property var groups: []
     property string q: ""
     property real t: 0
-    Behavior on t { NumberAnimation { duration: cs.open ? 340 : 170; easing.type: Easing.OutCubic } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(cs.open ? 340 : 170); easing.type: Easing.OutCubic } }
     onOpenChanged: { t = open ? 1 : 0; if (open) { q = ""; find.text = ""; load.running = true; focusT.restart() } }
 
     NPal { id: pal; theme: "shell"; alpha: 0.95 }
@@ -58,7 +58,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "rice-keys"
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    NiriBlur { win: cs; items: [card]; radius: Look.sq ? 0 : (card.radius); on: cs.open && cs.t > 0.95 }
+    NiriBlur { win: cs; items: [card]; radius: Look.sq ? 0 : (card.radius); on: cs.open && cs.t > 0.95; followTransforms: true }
 
     Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.38 * cs.t) }
     MouseArea { anchors.fill: parent; onClicked: cs.open = false }
@@ -72,9 +72,9 @@ PanelWindow {
         property bool lit: false               // it has what you typed in it
         width: sign ? ct.implicitWidth : Math.max(28, ct.implicitWidth + 16)
         height: 26; radius: Look.sq ? 0 : (lit ? 13 : 8)
-        Behavior on radius { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutCubic } }
         color: sign ? "transparent" : (lit ? pal.primary : (yours ? pal.container : pal.cardHi))
-        Behavior on color { ColorAnimation { duration: 180 } }
+        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
         scale: 1
         onLitChanged: if (lit) pop.restart()
         SequentialAnimation {
@@ -84,7 +84,7 @@ PanelWindow {
         }
         Text { id: ct; anchors.centerIn: parent; text: cap.label
             color: cap.sign ? pal.dim : (cap.lit ? pal.inkPrimary : (cap.yours ? pal.inkContainer : pal.fg))
-            Behavior on color { ColorAnimation { duration: 180 } }
+            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
             font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.Medium }
     }
 
@@ -96,7 +96,7 @@ PanelWindow {
         readonly property real colW: 420
         width: Math.min(cs.width - 48, cols * colW + (cols - 1) * 16 + 48)
         height: Math.min(cs.height - 80, head.height + flow.wantH + 64 + 16)
-        Behavior on height { enabled: cs.settled; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutCubic } }
         anchors.horizontalCenter: parent.horizontalCenter
         y: (cs.height - height) / 2 + (1 - cs.t) * 30
         radius: Look.sq ? 0 : (32)
@@ -122,14 +122,14 @@ PanelWindow {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 readonly property bool busy: find.text !== ""
                 width: Math.min(busy ? 380 : 300, parent.width * 0.6); height: 42; radius: Look.sq ? 0 : (busy ? 16 : 21)
-                Behavior on width { NumberAnimation { duration: 360; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
-                Behavior on radius { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(360); easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
+                Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
                 color: busy ? pal.cardHi : pal.card
-                Behavior on color { ColorAnimation { duration: 200 } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(200) } }
                 border.width: 2; border.color: find.activeFocus ? pal.primary : "transparent"
                 MIcon { id: findIcon; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 18; name: "search"; glyph: String.fromCodePoint(0xF0349)
                     color: findBox.busy ? pal.primary : pal.dim
-                    Behavior on color { ColorAnimation { duration: 200 } } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(200) } } }
                 // every letter: the icon nods
                 SequentialAnimation {
                     id: nod
@@ -151,18 +151,18 @@ PanelWindow {
                     Keys.onEscapePressed: { if (text !== "") text = ""; else cs.open = false }
                     Text { text: Tr.t("Find a key ..."); color: pal.dim; font: find.font
                         opacity: find.text === "" ? 1 : 0; x: find.text === "" ? 0 : 12
-                        Behavior on opacity { NumberAnimation { duration: 160 } }
-                        Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
+                        Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160) } }
+                        Behavior on x { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutCubic } } }
                 }
                 Rectangle {
                     id: count
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                     visible: scale > 0.01
                     scale: findBox.busy ? 1 : 0
-                    Behavior on scale { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                    Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(280); easing.type: Easing.OutBack; easing.overshoot: 2 } }
                     width: Math.max(28, countT.implicitWidth + 16); height: 26; radius: Look.sq ? 0 : (13)
                     color: cs.hitsAll > 0 ? pal.primary : pal.card
-                    Behavior on color { ColorAnimation { duration: 180 } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
                     Text { id: countT; anchors.centerIn: parent; text: cs.hitsAll; color: cs.hitsAll > 0 ? pal.inkPrimary : pal.dim
                         font.family: Fonts.numbers; font.pixelSize: 12; font.weight: Font.DemiBold }
                 }
@@ -185,7 +185,7 @@ PanelWindow {
                 readonly property real w: (width - (card.cols - 1) * 16) / card.cols
                 property real wantH: 0
                 height: wantH
-                Behavior on height { enabled: cs.settled; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                Behavior on height { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(280); easing.type: Easing.OutCubic } }
                 function place() {
                     const hs = []
                     for (let c = 0; c < card.cols; c++) hs.push(0)
@@ -221,17 +221,17 @@ PanelWindow {
                         }
                         onWantHChanged: Qt.callLater(flow.place)
                         x: tx; y: ty + (1 - enter) * 26
-                        Behavior on x { enabled: cs.settled; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        Behavior on y { enabled: cs.settled; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                        Behavior on x { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(340); easing.type: Easing.OutCubic } }
+                        Behavior on y { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(340); easing.type: Easing.OutCubic } }
                         width: flow.w
                         height: wantH
-                        Behavior on height { enabled: cs.settled; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                        Behavior on height { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(280); easing.type: Easing.OutCubic } }
                         radius: Look.sq ? 0 : (22)
                         color: pal.card
                         clip: true
                         visible: opacity > 0.01
                         opacity: (hits > 0 ? 1 : 0) * enter
-                        Behavior on opacity { enabled: cs.settled; NumberAnimation { duration: 200 } }
+                        Behavior on opacity { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(200) } }
                         // opening: the groups come up one after the other
                         property real enter: 0
                         SequentialAnimation {
@@ -253,7 +253,7 @@ PanelWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: scale > 0.01
                                     scale: cs.q !== "" && grp.hits > 0 ? 1 : 0
-                                    Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                                    Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutBack; easing.overshoot: 2 } }
                                     width: Math.max(20, nt.implicitWidth + 12); height: 20; radius: Look.sq ? 0 : (10); color: pal.container
                                     Text { id: nt; anchors.centerIn: parent; text: grp.hits; color: pal.inkContainer
                                         font.family: Fonts.numbers; font.pixelSize: 11; font.weight: Font.DemiBold }
@@ -272,12 +272,12 @@ PanelWindow {
                                     onFullHChanged: Qt.callLater(grp.count)
                                     width: gcol.width
                                     height: on ? fullH : 0
-                                    Behavior on height { enabled: cs.settled; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                    Behavior on height { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
                                     opacity: on ? 1 : 0
-                                    Behavior on opacity { enabled: cs.settled; NumberAnimation { duration: krow.on ? 260 : 120 } }
+                                    Behavior on opacity { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(krow.on ? 260 : 120) } }
                                     // a key that just matched slides in from the left a little
                                     property real slide: on ? 0 : -14
-                                    Behavior on slide { enabled: cs.settled; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                                    Behavior on slide { enabled: Look.motionEnabled && cs.settled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutCubic } }
                                     transform: Translate { x: krow.slide }
                                     clip: true
                                     Row {
@@ -314,7 +314,7 @@ PanelWindow {
                 spacing: 8
                 opacity: cs.hitsAll === 0 && cs.groups.length > 0 && cs.q !== "" ? 1 : 0
                 visible: opacity > 0.01
-                Behavior on opacity { NumberAnimation { duration: 220 } }
+                Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220) } }
                 scale: 0.92 + 0.08 * opacity
                 MIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 30; name: "search_off"; glyph: String.fromCodePoint(0xF0349); color: pal.dim }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: Tr.t("Nothing found"); color: pal.dim; font.family: Fonts.main; font.pixelSize: 13 }

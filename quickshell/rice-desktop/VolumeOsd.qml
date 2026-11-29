@@ -22,7 +22,7 @@ PanelWindow {
     property bool mic: false            // showing the microphone instead of the speakers
     property bool shown: false
     property real t: 0
-    Behavior on t { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(180); easing.type: Easing.OutCubic } }
     onShownChanged: t = shown ? 1 : 0
     property bool islandTakes: false    // the Dynamic bar's island shows it instead
     function pop(isMic) { if (!ready || islandTakes) return; mic = isMic; shown = true; hideTimer.restart() }
@@ -35,7 +35,7 @@ PanelWindow {
 
     visible: shown || t > 0.01
     // niri: blur behind it (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: osd; items: [osdBg]; radius: Look.sq ? 0 : (osdBg.radius); on: osd.t > 0.98 }
+    NiriBlur { win: osd; items: [osdBg]; radius: Look.sq ? 0 : (osdBg.radius); on: osd.t > 0.98; followTransforms: true }
     color: "transparent"
     anchors { bottom: true }
     margins { bottom: 110 }
@@ -68,7 +68,7 @@ PanelWindow {
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 6; radius: Look.sq ? 0 : (3); color: Qt.rgba(1, 1, 1, 0.14) }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(6, parent.width * Math.min(1, osd.vol)); height: 6; radius: Look.sq ? 0 : (3)
                 color: osd.muted ? Qt.rgba(1, 1, 1, 0.35) : "#F6F5F4"
-                Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } } }
+                Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(110); easing.type: Easing.OutCubic } } }
         }
         Text {
             visible: !osd.mic

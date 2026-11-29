@@ -8,32 +8,38 @@
     },
     "media": {
       "enabled": false,
-      "x": 920,
-      "y": 404,
-      "scale": 1.0
+      "x": 161,
+      "y": 1328,
+      "scale": 1.0,
+      "bg": 0.0
     },
     "resources": {
       "enabled": false,
       "x": 55,
       "y": 598,
-      "scale": 1.0
+      "scale": 1.0,
+      "bg": 1.0
     },
     "usercard": {
-      "enabled": false,
-      "x": 1538,
-      "y": 81
+      "enabled": true,
+      "x": 161,
+      "y": 1029,
+      "scale": 1.0,
+      "opacity": 1.0,
+      "bg": 0.0
     },
     "calendar": {
       "enabled": false,
-      "x": 1488,
-      "y": 607
+      "x": 448,
+      "y": 816,
+      "scale": 0.85
     },
     "visualizer": {
       "enabled": false,
-      "x": 0,
-      "y": 1040,
-      "w": 1920,
-      "h": 40,
+      "x": 165,
+      "y": 1242,
+      "w": 394,
+      "h": 76,
       "style": "bars",
       "flip": false
     },
@@ -44,6 +50,63 @@
       "scale": 0.937,
       "opacity": 1.0,
       "bg": 1.0
+    },
+    "todo": {
+      "enabled": false
+    },
+    "focus": {
+      "enabled": false
+    },
+    "notes": {
+      "enabled": false
+    },
+    "gauge": {
+      "enabled": false,
+      "x": 1088,
+      "y": 592,
+      "scale": 1.0
+    },
+    "date": {
+      "enabled": false
+    },
+    "sky": {
+      "enabled": false
+    },
+    "nowring": {
+      "enabled": false
+    },
+    "player": {
+      "enabled": false
+    },
+    "playpill": {
+      "enabled": false
+    },
+    "lyrics": {
+      "enabled": false,
+      "x": 175,
+      "y": 934,
+      "scale": 0.783
+    },
+    "storage": {
+      "enabled": false
+    },
+    "trio": {
+      "enabled": false
+    },
+    "forecast": {
+      "enabled": false
+    },
+    "music": {
+      "enabled": false
+    },
+    "datepill": {
+      "enabled": false
+    },
+    "wpills": {
+      "enabled": false
+    },
+    "progress": {
+      "enabled": false
     }
   },
   "clock": {
@@ -51,26 +114,95 @@
     "onlyLocked": false,
     "placement": "draggable",
     "style": "digital",
-    "font": "bebas"
+    "font": "bebas",
+    "x": 112,
+    "y": 112,
+    "scale": 1.0,
+    "opacity": 1.0
   },
   "dock": {
-    "enabled": false,
+    "enabled": true,
+    "position": "right",
     "background": true,
     "hover": true,
     "pinnedStartup": false,
     "media": true,
+    "nowText": false,
     "pinButton": true,
     "appsButton": true,
     "tint": false,
-    "opacity": 0.78,
-    "blur": true
+    "shade": true,
+    "appMenu": false,
+    "opacity": 0.2,
+    "groupOpacity": 0.28,
+    "minimalOpacity": 0.95,
+    "minimalBackground": false,
+    "blur": true,
+    "reserve": false,
+    "style": "groups",
+    "iconSize": 29,
+    "gap": 12,
+    "iconShape": "",
+    "mods": [
+      "pin",
+      "apps",
+      "control",
+      "search",
+      "power"
+    ],
+    "magnify": 0,
+    "pillGroups": [
+      [
+        "mod:clock",
+        "mod:pin"
+      ],
+      [
+        "app:org.gnome.Nautilus",
+        "app:firefox",
+        "app:zen",
+        "app:steam",
+        "app:vesktop"
+      ],
+      [
+        "app:chatgpt",
+        "app:org.quickshell"
+      ],
+      [
+        "mod:control",
+        "mod:search",
+        "mod:music"
+      ],
+      [
+        "mod:power"
+      ]
+    ],
+    "apps": [
+      "zen",
+      "org.gnome.Nautilus",
+      "steam",
+      "vesktop"
+    ]
   },
   "lock": {
     "toolbars": false,
     "widgets": false,
     "media": false
   },
+  "icons": {
+    "look": "original",
+    "shape": "none",
+    "theme": "",
+    "crop": "circle"
+  },
+  "gamebar": {
+    "opacity": 0.9,
+    "blur": true
+  },
   "widgetBlur": true,
+  "terminalOpacity": 0.6,
+  "widgetTheme": "google",
+  "widgetAdapt": true,
   "autoHide": true,
-  "editing": false
+  "editing": false,
+  "editTab": ""
 }

@@ -3,9 +3,11 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pipewire
 import QtQuick
+import QtQuick.Controls as Controls
 
-// The control center (the bell on the bar, SUPER + N): slides in from the right.
+// The control center (the bell on the bar, SUPER + N).
 // Control: brightness, volume and microphone, Wi-Fi and Bluetooth, quick switches, the music and your notifications.
+// Audio: playback, the output device, and the app mixer.
 // Overview: the time, a calendar, the weather and how busy the computer is.
 // It reads anything only while it is open.
 PanelWindow {
@@ -28,22 +30,38 @@ PanelWindow {
     property bool open: false
     property string tab: "control"
     property real t: 0
-    // t runs evenly in time; every part eases on its own (quick start, long soft landing, like Material 3's
-    // emphasized-decelerate), so the panel opens in one smooth wave and closes with a quick, accelerating fade
-    // Light mode (slower computers): a quicker opening (fewer frames to draw)
-    Behavior on t { NumberAnimation { duration: cc.open ? (Look.lite ? 280 : 720) : (Look.lite ? 160 : 260); easing.type: Easing.Linear } }
-    function ease(p) { return 1 - Math.pow(1 - p, 4) }
-    readonly property real et: ease(t)
-    // each part of the panel comes in a little after the one above it (i = its place, from the top)
-    function stg(i) { return ease(Math.max(0, Math.min(1, (cc.t - i * 0.035) / 0.615))) }   // i up to 11
+    readonly property bool motionEnabled: !Wm.niri || Look.panelMotion?.enabled === true
+    readonly property real opacityProgress: Math.max(0, Math.min(1, t))
+    NumberAnimation { id: panelAnim; target: cc; property: "t" }
     // Control <-> Overview: Material 3 shared axis (the old one slides out and fades, the new one comes in)
     property real tabT: 0
-    onTabChanged: { fl.contentY = 0; tabAnim.to = tab === "overview" ? 1 : 0; tabAnim.restart() }
-    NumberAnimation { id: tabAnim; target: cc; property: "tabT"; duration: 520; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph }
-    onOpenChanged: { t = open ? 1 : 0; if (open) refresh() }
+    onTabChanged: {
+        fl.contentY = 0
+        tabAnim.stop()
+        tabAnim.to = tab === "overview" ? 1 : 0
+        if (motionEnabled) tabAnim.start()
+        else tabT = tabAnim.to
+    }
+    NumberAnimation { id: tabAnim; target: cc; property: "tabT"; duration: Look.motionDuration(520); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph }
+    onOpenChanged: {
+        panelAnim.stop()
+        const target = open ? 1 : 0
+        if (motionEnabled) {
+            const transition = open ? Look.panelMotion?.opening : Look.panelMotion?.closing
+            const curve = transition?.curve
+            panelAnim.to = target
+            panelAnim.duration = transition?.duration ?? (open ? (Look.lite ? 280 : 520) : 200)
+            panelAnim.easing.type = curve?.length === 0 ? Easing.OutExpo : Easing.BezierSpline
+            if (curve?.length !== 0) panelAnim.easing.bezierCurve = curve ?? (open ? Look.decel : Look.accel)
+            panelAnim.start()
+        } else {
+            t = target
+        }
+        if (open) refresh()
+    }
 
     // ---------- colors: Settings > Notifications > Theme and Transparency ----------
-    NPal { id: pal; theme: cc.nf ? cc.nf.theme : "shell"; alpha: cc.nf ? Math.min(1, cc.nf.ccAlpha + 0.08) : 0.9 }
+    NPal { id: pal; theme: cc.nf?.theme ?? "shell"; alpha: cc.nf?.ccAlpha ?? 0.8 }
     readonly property color primary: pal.primary
     readonly property color inkPrimary: pal.inkPrimary
     readonly property color container: pal.container
@@ -55,7 +73,7 @@ PanelWindow {
     readonly property color dim: pal.dim
 
     // ---------- data ----------
-    property var sv: ({})
+    property var sv: BarSvc.state
     property string ssid: ""
     property string btDev: ""
     property int bright: -1
@@ -81,19 +99,21 @@ PanelWindow {
     Process {
         id: netProc
         command: ["bash", "-c", [
-            "echo \"ssid=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | sed -n 's/^yes://p' | head -1)\"",
-            "echo \"bt=$(bluetoothctl devices Connected 2>/dev/null | head -1 | cut -d' ' -f3-)\"",
-            "command -v brightnessctl >/dev/null && echo \"br=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d %)\""
+            "command -v brightnessctl >/dev/null && echo \"br=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d %)\"",
+            "echo \"ssid=$(nmcli -t -f active,ssid dev wifi list --rescan no 2>/dev/null | sed -n 's/^yes://p' | head -1)\"",
+            "echo \"bt=$(bluetoothctl devices Connected 2>/dev/null | head -1 | cut -d' ' -f3-)\""
         ].join("; ")]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                text.split("\n").forEach(function(l) {
-                    const i = l.indexOf("="); if (i < 0) return
-                    const k = l.substring(0, i), v = l.substring(i + 1).trim()
-                    if (k === "ssid") cc.ssid = v
-                    else if (k === "bt") cc.btDev = v
-                    else if (k === "br") { const n = parseInt(v); cc.bright = isNaN(n) ? -1 : n }
-                })
+        stdout: SplitParser {
+            onRead: line => {
+                const separator = line.indexOf("=")
+                if (separator < 0) return
+                const key = line.slice(0, separator), value = line.slice(separator + 1).trim()
+                if (key === "ssid") cc.ssid = value
+                else if (key === "bt") cc.btDev = value
+                else if (key === "br") {
+                    const brightness = parseInt(value)
+                    cc.bright = isNaN(brightness) ? -1 : brightness
+                }
             }
         }
     }
@@ -120,6 +140,88 @@ PanelWindow {
         again.restart()
     }
 
+    readonly property bool outputMuted: sink?.audio?.muted === true
+    readonly property bool micMuted: source?.audio?.muted === true
+    readonly property string profile: sv.profile || ""
+    readonly property var controlStates: ({
+        brightness: { available: bright >= 0, level: Math.max(0, bright) / 100 },
+        volume: { available: !!sink, icon: outputMuted ? "volume_off" : "volume_up", glyph: outputMuted ? "󰖁" : "󰕾",
+                  muted: outputMuted, level: Vol.of(sink), canMute: true },
+        mic: { available: !!source, icon: micMuted ? "mic_off" : "mic", glyph: micMuted ? "󰍭" : "󰍬",
+               muted: micMuted, level: source?.audio?.volume || 0, canMute: true },
+        muteMic: { available: !!source, on: micMuted, sub: Tr.t(micMuted ? "Muted" : "Unmuted") },
+        output: { sub: sink ? sink.nickname || sink.description || sink.name : Tr.t("No audio output") },
+        wifi: { on: sv.wifi === true, label: sv.wifi === true && ssid ? ssid : Tr.t("Wi-Fi"),
+                sub: sv.wifi === true ? Tr.t(ssid ? "Connected" : "On") : Tr.t("Off") },
+        bluetooth: { on: sv.bluetooth === true, label: btDev || Tr.t("Bluetooth"),
+                     sub: sv.bluetooth === true ? Tr.t(btDev ? "Connected" : "On") : Tr.t("Off") },
+        dnd: { on: nf && nf.shellMode ? nf.dnd : sv.dnd === true,
+               sub: Tr.t((nf && nf.shellMode ? nf.dnd : sv.dnd === true) ? "On" : "Off") },
+        nightlight: { on: sv.nightlight === true, sub: Tr.t(sv.nightlight === true ? "On" : "Off") },
+        awake: { on: sv.awake === true, sub: Tr.t(sv.awake === true ? "On" : "Off") },
+        airplane: { on: sv.airplane === true, sub: Tr.t(sv.airplane === true ? "On" : "Off") },
+        record: { on: recording, label: recording ? recTime : Tr.t("Record"), compactLabel: recording ? recTime : "", sub: recording ? Tr.t("Stop recording") : "",
+                  icon: recording ? "stop_circle" : "radio_button_checked" },
+        profile: { available: sv.have?.powerprofilesctl === true, on: profile === "performance",
+                   compactLabel: Tr.t(profile === "performance" ? "High" : (profile === "power-saver" ? "Low" : "Medium")),
+                   icon: profile === "performance" ? "bolt" : (profile === "power-saver" ? "eco" : "balance"),
+                   sub: Tr.t(profile === "performance" ? "High" : (profile === "power-saver" ? "Low" : "Medium")) },
+        media: { available: Player.has },
+    })
+    function activateControl(key) {
+        switch (key) {
+        case "wifi": case "bluetooth": case "dnd": case "nightlight": case "awake": case "airplane":
+            flip(key)
+            break
+        case "volume":
+            if (sink?.audio) sink.audio.muted = !sink.audio.muted
+            break
+        case "mic": case "muteMic":
+            bin(["rice-volume", "mic"])
+            break
+        case "screenshot":
+            open = false
+            shotT.restart()
+            break
+        case "record":
+            bin(["rice-hotcorner", "record", recording ? "stop" : "full"])
+            if (recording) recording = false
+            else open = false
+            break
+        case "profile": {
+            const next = profile === "power-saver" ? "balanced" : (profile === "balanced" ? "performance" : "power-saver")
+            sv = Object.assign({}, sv, { profile: next })
+            bin(["rice-services", "profile", next])
+            again.restart()
+            break
+        }
+        case "terminal":
+            open = false
+            sh("kitty >/dev/null 2>&1 &")
+            break
+        case "clipboard":
+            open = false
+            bin(["rice-clip", "open"])
+            break
+        }
+    }
+    function adjustControl(key, value) {
+        if (key === "volume") Vol.set(sink, value)
+        else if (key === "mic" && source?.audio) {
+            source.audio.muted = false
+            source.audio.volume = value
+        } else if (key === "brightness") {
+            bright = Math.max(1, Math.round(value * 100))
+            sh("brightnessctl -q set " + bright + "%")
+        }
+    }
+    function openDetails(key) {
+        const anchor = panel.mapToItem(cc.contentItem, panel.width / 2, 0)
+        open = false
+        bin([key === "wifi" ? "rice-wifi" : "rice-bluetooth", String(Math.round(anchor.x))])
+    }
+    Timer { id: shotT; interval: 450; onTriggered: cc.bin(["rice-hotcorner", "shot", "region"]) }
+
     Trigger {
         name: "cc-open"; fresh: true
         onFired: function(o) {
@@ -131,9 +233,13 @@ PanelWindow {
     // ---------- the window ----------
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
+    PanelCloseTimer { id: closeT; panelOpen: open }
     // niri: blur behind it (Hyprland blurs this layer with its own rule)
-    NiriBlur { win: cc; items: [panel]; radius: Look.sq ? 0 : (panel.radius); on: cc.open && cc.et > 0.94 }
+    NiriBlur {
+        win: cc; items: [panel, gallery]; radii: [panel.radius, gallery.radius]
+        on: cc.open && cc.opacityProgress > 0.94 && cc.nf?.ccBlur !== false
+        followTransforms: true
+    }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -141,88 +247,83 @@ PanelWindow {
     WlrLayershell.namespace: "rice-cc"
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     MouseArea { anchors.fill: parent; onClicked: cc.open = false }
-    Item { focus: cc.open; Keys.onEscapePressed: cc.open = false }
+    Shortcut {
+        sequence: "Escape"
+        enabled: cc.open
+        onActivated: {
+            if (gallery.dragKey) gallery.clearDrag(false)
+            else if (!controls.goBack()) cc.open = false
+        }
+    }
 
-    // ---------- pieces ----------
-    // a long slider with its icon inside (brightness, volume, microphone)
-    component Line: Item {
-        id: ln
-        property string icon: ""
-        property string glyph: ""
-        property real v: 0
-        property bool off: false
-        signal moved(real v)
-        signal iconClicked()
-        height: 46
+    Component {
+        id: largePlayer
         Rectangle {
-            anchors.fill: parent; radius: Look.sq ? 0 : (23); color: cc.card
-            clip: true
-            Rectangle { width: Math.max(46, parent.width * ln.v); height: parent.height; radius: Look.sq ? 0 : (23); color: ln.off ? cc.cardHi : cc.primary
-                Behavior on width { enabled: !lm.pressed; NumberAnimation { duration: 160 } } }
-        }
-        MouseArea {
-            id: lm; anchors.fill: parent; anchors.leftMargin: 46; cursorShape: Qt.PointingHandCursor
-            function at(x) { return Math.max(0, Math.min(1, (x + 46) / ln.width)) }
-            onPressed: function(m) { ln.moved(at(m.x)) }
-            onPositionChanged: function(m) { if (pressed) ln.moved(at(m.x)) }
-            onWheel: function(e) { ln.moved(Math.max(0, Math.min(1, ln.v + Look.notches(e) * 0.05))) }
-        }
-        Item {
-            width: 46; height: 46
-            MIcon { anchors.centerIn: parent; size: 19; name: ln.icon; glyph: ln.glyph; color: ln.off ? cc.dim : cc.inkPrimary }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play("click"); ln.iconClicked() } }
-        }
-    }
-    // a quick switch: icon over a short name, the shape closes in when it is on
-    component Tile: Rectangle {
-        id: tl
-        property string icon: ""
-        property string glyph: ""
-        property string label: ""
-        property bool on: false
-        signal clicked()
-        height: 70
-        radius: Look.sq ? 0 : (tm.pressed ? 14 : (on ? 22 : 35))
-        color: on ? cc.primary : (tm.containsMouse ? cc.cardHi : cc.card)
-        scale: tm.pressed ? 0.95 : 1
-        Behavior on radius { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
-        Behavior on color { ColorAnimation { duration: 160 } }
-        Behavior on scale { NumberAnimation { duration: 120 } }
-        Column {
-            anchors.centerIn: parent
-            spacing: 4
-            MIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 20; name: tl.icon; glyph: tl.glyph; filled: tl.on; color: tl.on ? cc.inkPrimary : cc.fg }
-            Text { anchors.horizontalCenter: parent.horizontalCenter; width: tl.width - 10; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                text: tl.label; color: tl.on ? cc.inkPrimary : cc.fg; font.family: Fonts.main; font.pixelSize: 11; font.weight: Font.Medium }
-        }
-        MouseArea { id: tm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play(tl.on ? "switch-off" : "switch-on"); tl.clicked() } }
-    }
-    // a wide switch with a name and a line under it (Wi-Fi, Bluetooth); the arrow opens its menu
-    component Wide: Rectangle {
-        id: wd
-        property string icon: ""
-        property string glyph: ""
-        property string label: ""
-        property string sub: ""
-        property bool on: false
-        signal clicked()
-        signal more()
-        height: 64
-        radius: Look.sq ? 0 : (wm.pressed ? 16 : 24)
-        color: on ? cc.primary : (wm.containsMouse ? cc.cardHi : cc.card)
-        Behavior on color { ColorAnimation { duration: 160 } }
-        Behavior on radius { NumberAnimation { duration: 200 } }
-        MIcon { x: 18; anchors.verticalCenter: parent.verticalCenter; size: 21; name: wd.icon; glyph: wd.glyph; filled: wd.on; color: wd.on ? cc.inkPrimary : cc.fg }
-        Column {
-            x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52 - 40
-            Text { width: parent.width; elide: Text.ElideRight; text: wd.label; color: wd.on ? cc.inkPrimary : cc.fg; font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.DemiBold }
-            Text { width: parent.width; elide: Text.ElideRight; text: wd.sub; color: wd.on ? Qt.darker(cc.inkPrimary, 0.7) : cc.dim; font.family: Fonts.main; font.pixelSize: 11; visible: text !== "" }
-        }
-        MouseArea { id: wm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play(wd.on ? "switch-off" : "switch-on"); wd.clicked() } }
-        Item {
-            anchors.right: parent.right; width: 40; height: parent.height
-            MIcon { anchors.centerIn: parent; size: 18; name: "chevron_right"; glyph: ""; color: wd.on ? cc.inkPrimary : cc.dim }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play("click"); wd.more() } }
+            id: musicCard
+            radius: Look.sq ? 0 : 28; color: cc.card
+            visible: Player.has
+            // the one Player ticks while this card is out
+            Instantiator { model: cc.open && cc.tab === "control" && musicCard.visible ? 1 : 0
+                           delegate: QtObject { Component.onCompleted: Player.hold(); Component.onDestruction: Player.release() } }
+            Item {
+                id: art
+                x: 12; anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(152, parent.width * 0.39); height: width
+                WavyArc {
+                    anchors.fill: parent
+                    value: Player.frac
+                    moving: Player.playing && cc.open
+                    color: cc.primary
+                    track: pal.track
+                }
+                ShapeImage { anchors.centerIn: parent; width: parent.width * 0.775; height: width; kind: Look.shape; source: Player.art; empty: cc.cardHi
+                    SlowSpin { turn: 360; period: 24000; running: cc.open && Player.playing && !Look.lite } }
+            }
+            Column {
+                x: art.x + art.width + 12; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - 14
+                spacing: 4
+                Text { width: parent.width; elide: Text.ElideRight; text: Player.title; color: cc.fg; font.family: Fonts.main; font.pixelSize: 15; font.weight: Font.DemiBold }
+                Text { width: parent.width; elide: Text.ElideRight; text: Player.artist; color: cc.dim; font.family: Fonts.main; font.pixelSize: 12; visible: text !== "" }
+                WavyLine {
+                    width: parent.width; height: 22
+                    value: Player.frac
+                    moving: Player.playing && cc.open
+                    seekable: true
+                    color: cc.primary
+                    track: pal.track
+                    onMoved: function(v) { Player.seekTo(v) }
+                }
+                Text { text: Player.clock(Player.pos) + "  /  " + Player.clock(Player.length); color: cc.dim; font.family: Fonts.numbers; font.pixelSize: 11; visible: Player.length > 0 }
+                Row {
+                    id: transport
+                    spacing: 4
+                    topPadding: 2
+                    readonly property real unit: Math.max(0, Math.min(34, (parent.width - 4 * spacing) / 5.59))
+                    Repeater {
+                        model: [{ i: "skip_previous", g: "\uf048", a: "prev" }, { i: "fast_rewind", g: "\uf04a", a: "back" },
+                                { i: "play", g: "", a: "toggle" },
+                                { i: "fast_forward", g: "\uf04e", a: "fwd" }, { i: "skip_next", g: "\uf051", a: "next" }]
+                        delegate: Rectangle {
+                            readonly property bool big: modelData.a === "toggle"
+                            width: transport.unit * (big ? 1.59 : 1); height: 38; radius: Look.sq ? 0 : (pm.pressed ? 12 : 19)
+                            color: big ? cc.primary : (pm.containsMouse ? cc.cardHi : Qt.rgba(1, 1, 1, 0.06))
+                            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                            MIcon { anchors.centerIn: parent; size: parent.big ? 21 : 16; filled: true
+                                name: parent.big ? (Player.playing ? "pause" : "play_arrow") : modelData.i
+                                glyph: parent.big ? (Player.playing ? "\uf04c" : "\uf04b") : modelData.g
+                                color: parent.big ? cc.inkPrimary : cc.fg }
+                            MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (modelData.a === "toggle") Player.toggle()
+                                    else if (modelData.a === "next") Player.next()
+                                    else if (modelData.a === "prev") Player.prev()
+                                    else Player.seekBy(modelData.a === "back" ? -10 : 10)
+                                } }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -232,68 +333,119 @@ PanelWindow {
     Rectangle {
         id: panel
         Frame { }      // V4.98 Minimal mode
-        width: 440
-        x: parent.width - width - 12 + 64 * (1 - cc.et)
-        scale: 0.94 + 0.06 * cc.et
+        width: Math.max(0, Math.min(440, parent.width - 24))
+        readonly property bool slides: Look.panelMotion?.style === "glide"
+        x: parent.width - width - 12 + (slides ? 64 * (1 - cc.t) : 0)
+        scale: slides ? 1 : 0.94 + 0.06 * cc.t
         transformOrigin: Item.TopRight
-        anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.topMargin: 58; anchors.bottomMargin: 12
+        anchors.top: parent.top; anchors.topMargin: 58
+        readonly property real availableHeight: Math.max(0, parent.height - y - 12)
+        height: {
+            if (controls.editing) return Math.min(availableHeight, Math.max(320, fl.y + controls.implicitHeight + editFooter.height + 37))
+            if (cc.tab === "audio") return Math.min(availableHeight, Math.max(224, fl.y + audioPage.contentHeight + 20))
+            return availableHeight
+        }
+        Behavior on height {
+            enabled: cc.motionEnabled && cc.t >= 1
+            NumberAnimation { duration: Look.motionDuration(Look.lite ? 140 : 260); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.decel }
+        }
         radius: Look.sq ? 0 : (32)
         color: cc.surface
-        border.width: 1; border.color: pal.line
-        opacity: Math.min(1, cc.et * 1.5)
+        border.width: 1
+        border.color: pal.line
+        opacity: cc.opacityProgress
         clip: true
         MouseArea { anchors.fill: parent }
 
-        // header: close, the two tabs, Settings
         Item {
             id: head
             x: 16; y: 14; width: parent.width - 32; height: 44
-            opacity: cc.stg(0); transform: Translate { y: (1 - cc.stg(0)) * -10 }
-            Rectangle {
-                width: 40; height: 40; radius: Look.sq ? 0 : (20); anchors.verticalCenter: parent.verticalCenter
-                color: xm.containsMouse ? cc.cardHi : "transparent"
-                MIcon { anchors.centerIn: parent; size: 20; name: "close"; glyph: ""; color: cc.fg }
-                MouseArea { id: xm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cc.open = false }
+            Controls.AbstractButton {
+                id: closeButton
+                width: 40; height: 40; anchors.verticalCenter: parent.verticalCenter
+                hoverEnabled: true
+                text: Tr.t(controls.editing ? "Cancel" : "Close")
+                Accessible.name: text
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text
+                Controls.ToolTip.delay: 450
+                background: Rectangle {
+                    radius: Look.sq ? 0 : 20
+                    color: closeButton.hovered || closeButton.visualFocus ? cc.cardHi : "transparent"
+                }
+                contentItem: MIcon { size: 20; name: "close"; glyph: ""; color: cc.fg }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                onClicked: {
+                    if (controls.editing) controls.cancel()
+                    else cc.open = false
+                }
             }
             Item {
                 id: tabs
-                property real w0: 0
-                property real w1: 0
+                visible: !controls.editing
+                property var widths: ({})
+                function setWidth(key, width) {
+                    widths = Object.assign({}, widths, { [key]: width })
+                }
                 anchors.centerIn: parent
                 width: tabRow.width; height: 40
                 // the selected pill slides and stretches to the tab you pick
                 Rectangle {
-                    x: cc.tab === "control" ? 0 : tabs.w0 + 4
-                    width: cc.tab === "control" ? tabs.w0 : tabs.w1
+                    x: cc.tab === "control" ? 0 : (tabs.widths.control || 0) + 4 + (cc.tab === "audio" ? 0 : (tabs.widths.audio || 0) + 4)
+                    width: tabs.widths[cc.tab] || 0
                     height: 40; radius: Look.sq ? 0 : (20); color: cc.primary
-                    Behavior on x { NumberAnimation { duration: 480; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
-                    Behavior on width { NumberAnimation { duration: 480; easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+                    Behavior on x { enabled: cc.motionEnabled; NumberAnimation { duration: Look.motionDuration(480); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
+                    Behavior on width { enabled: cc.motionEnabled; NumberAnimation { duration: Look.motionDuration(480); easing.type: Easing.BezierSpline; easing.bezierCurve: Look.emph } }
                 }
                 Row {
                     id: tabRow
                     spacing: 4
                     Repeater {
-                        model: [{ k: "control", n: "Control", i: "tune", g: "\uf1de" }, { k: "overview", n: "Overview", i: "dashboard", g: "\uf009" }]
+                        model: [{ k: "control", n: Tr.t("Control"), i: "tune", g: "\uf1de" }, { k: "audio", n: Tr.t("Audio"), i: "graphic_eq", g: "󰑐" },
+                                { k: "overview", n: Tr.t("Overview"), i: "dashboard", g: "\uf009" }]
                         delegate: Item {
                             readonly property bool on: cc.tab === modelData.k
-                            width: tr.implicitWidth + 30; height: 40
-                            onWidthChanged: if (index === 0) tabs.w0 = width; else tabs.w1 = width
-                            Component.onCompleted: if (index === 0) tabs.w0 = width; else tabs.w1 = width
+                            width: tr.implicitWidth + (head.width >= 360 ? 30 : 20); height: 40
+                            onWidthChanged: tabs.setWidth(modelData.k, width)
+                            Component.onCompleted: tabs.setWidth(modelData.k, width)
                             Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (20); color: Qt.rgba(1, 1, 1, tbm.containsMouse && !parent.on ? 0.06 : 0) }
                             Row { id: tr; anchors.centerIn: parent; spacing: 6
-                                MIcon { size: 17; name: modelData.i; glyph: modelData.g; filled: parent.parent.on; color: parent.parent.on ? cc.inkPrimary : cc.fg; anchors.verticalCenter: parent.verticalCenter
-                                    Behavior on color { ColorAnimation { duration: 300 } } }
+                                MIcon { visible: head.width >= 360; size: 17; name: modelData.i; glyph: modelData.g; filled: parent.parent.on; color: parent.parent.on ? cc.inkPrimary : cc.fg; anchors.verticalCenter: parent.verticalCenter
+                                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(300) } } }
                                 Text { text: modelData.n; color: parent.parent.on ? cc.inkPrimary : cc.fg; font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter
-                                    Behavior on color { ColorAnimation { duration: 300 } } } }
+                                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(300) } } } }
                             MouseArea { id: tbm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Sfx.play("page-next"); cc.tab = modelData.k } }
                         }
                     }
                 }
             }
-            Rectangle {
+            Text {
+                visible: controls.editing
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 2 * (finishControl.width + 10))
+                elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+                text: Tr.t("Control")
+                color: cc.fg; font.family: Fonts.main; font.pixelSize: 14; font.weight: Font.DemiBold
+            }
+            Loader {
+                id: finishControl
+                active: controls.editing
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: 40; height: 40; radius: Look.sq ? 0 : (20); color: gm.containsMouse ? cc.cardHi : cc.card
-                MIcon { anchors.centerIn: parent; size: 18; name: "settings"; glyph: ""; color: cc.fg }
+                width: item ? Math.min(item.implicitWidth, head.width / 3) : 0
+                height: 36
+                sourceComponent: controls.finishButton
+            }
+            Rectangle {
+                visible: !controls.editing
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: 40; height: 40; radius: Look.sq ? 0 : 20
+                color: gm.containsMouse ? cc.cardHi : cc.card
+                Accessible.role: Accessible.Button
+                Accessible.name: Tr.t("Settings")
+                MIcon {
+                    anchors.centerIn: parent; size: 18
+                    name: "settings"; glyph: ""; color: cc.fg
+                }
                 MouseArea { id: gm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: { cc.open = false; cc.bin(["rice-settings", "10"]) } }
             }
@@ -302,7 +454,9 @@ PanelWindow {
         Flickable {
             id: fl
             x: 16; y: head.y + head.height + 12
-            width: parent.width - 32; height: parent.height - y - 16
+            width: parent.width - 32
+            height: parent.height - y - (editFooter.active ? editFooter.height + 21 : 16)
+            visible: cc.tab !== "audio"
             contentHeight: cc.tabT < 0.5 ? ctl.implicitHeight : ov.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -316,144 +470,24 @@ PanelWindow {
                 width: fl.width
                 spacing: 10
 
-                Line {
-                    visible: cc.bright >= 0
+                ControlCenterGrid {
+                    id: controls
                     width: parent.width
-                    opacity: cc.stg(1); transform: Translate { y: (1 - cc.stg(1)) * 22 }
-                    icon: "brightness_6"; glyph: "󰃟"
-                    v: cc.bright / 100
-                    onMoved: function(x) { const p = Math.max(1, Math.round(x * 100)); cc.bright = p; cc.sh("brightnessctl -q set " + p + "%") }
-                }
-                Row {
-                    width: parent.width
-                    spacing: 8
-                    opacity: cc.stg(2); transform: Translate { y: (1 - cc.stg(2)) * 22 }
-                    Line {
-                        width: (parent.width - 8) * 0.62
-                        readonly property bool mt: cc.sink && cc.sink.audio ? cc.sink.audio.muted : false
-                        icon: mt ? "volume_off" : "volume_up"; glyph: "󰕾"; off: mt
-                        v: Vol.of(cc.sink)
-                        onMoved: function(x) { Vol.set(cc.sink, x) }
-                        onIconClicked: if (cc.sink && cc.sink.audio) cc.sink.audio.muted = !cc.sink.audio.muted
-                    }
-                    Line {
-                        width: (parent.width - 8) * 0.38
-                        readonly property bool mt: cc.source && cc.source.audio ? cc.source.audio.muted : false
-                        icon: mt ? "mic_off" : "mic"; glyph: "󰍬"; off: mt
-                        v: cc.source && cc.source.audio ? cc.source.audio.volume : 0
-                        onMoved: function(x) { if (cc.source && cc.source.audio) { cc.source.audio.muted = false; cc.source.audio.volume = x } }
-                        onIconClicked: cc.bin(["rice-volume", "mic"])
-                    }
-                }
-                Row {
-                    width: parent.width
-                    spacing: 8
-                    opacity: cc.stg(3); transform: Translate { y: (1 - cc.stg(3)) * 22 }
-                    Wide { width: (parent.width - 8) / 2; icon: "wifi"; glyph: ""; on: cc.sv.wifi === true
-                        label: cc.sv.wifi === true ? (cc.ssid !== "" ? cc.ssid : Tr.t("Wi-Fi")) : Tr.t("Wi-Fi"); sub: cc.sv.wifi === true ? (cc.ssid !== "" ? Tr.t("Connected") : Tr.t("On")) : Tr.t("Off")
-                        onClicked: cc.flip("wifi"); onMore: { cc.open = false; cc.bin(["rice-wifi", String(Math.round(cc.width - 300))]) } }
-                    Wide { width: (parent.width - 8) / 2; icon: "bluetooth"; glyph: ""; on: cc.sv.bluetooth === true
-                        label: cc.btDev !== "" ? cc.btDev : Tr.t("Bluetooth"); sub: cc.sv.bluetooth === true ? (cc.btDev !== "" ? Tr.t("Connected") : Tr.t("On")) : Tr.t("Off")
-                        onClicked: cc.flip("bluetooth"); onMore: { cc.open = false; cc.bin(["rice-bluetooth", String(Math.round(cc.width - 300))]) } }
-                }
-                Grid {
-                    width: parent.width
-                    columns: 4
-                    spacing: 8
-                    opacity: cc.stg(4); transform: Translate { y: (1 - cc.stg(4)) * 22 }
-                    readonly property real tw: (width - 3 * 8) / 4
-                    Tile { width: parent.tw; icon: "do_not_disturb_on"; glyph: ""; label: Tr.t("Do Not Disturb"); on: cc.nf && cc.nf.shellMode ? cc.nf.dnd : cc.sv.dnd === true; onClicked: cc.flip("dnd") }
-                    Tile { width: parent.tw; icon: "nightlight"; glyph: ""; label: Tr.t("Night light"); on: cc.sv.nightlight === true; onClicked: cc.flip("nightlight") }
-                    Tile { width: parent.tw; icon: "coffee"; glyph: ""; label: Tr.t("Keep awake"); on: cc.sv.awake === true; onClicked: cc.flip("awake") }
-                    Tile { width: parent.tw; icon: "airplanemode_active"; glyph: ""; label: Tr.t("Airplane"); on: cc.sv.airplane === true; onClicked: cc.flip("airplane") }
-                    Tile { width: parent.tw; icon: "screenshot_region"; glyph: ""; label: Tr.t("Screenshot"); onClicked: { cc.open = false; shotT.restart() } }
-                    Tile { width: parent.tw; icon: cc.recording ? "stop_circle" : "radio_button_checked"; glyph: ""; label: cc.recording ? cc.recTime : Tr.t("Record"); on: cc.recording
-                        onClicked: { cc.bin(["rice-hotcorner", "record", cc.recording ? "stop" : "full"]); if (cc.recording) cc.recording = false; else cc.open = false } }
-                    Tile { width: parent.tw
-                        readonly property string p: cc.sv.profile || ""
-                        visible: !!(cc.sv.have && cc.sv.have.powerprofilesctl === true)
-                        icon: p === "performance" ? "bolt" : (p === "power-saver" ? "eco" : "balance"); glyph: ""
-                        label: p === "performance" ? Tr.t("High") : (p === "power-saver" ? Tr.t("Low") : Tr.t("Medium")); on: p === "performance"
-                        onClicked: {
-                            const next = p === "power-saver" ? "balanced" : (p === "balanced" ? "performance" : "power-saver")
-                            const n = Object.assign({}, cc.sv); n.profile = next; cc.sv = n
-                            cc.bin(["rice-services", "profile", next]); again.restart()
-                        } }
-                    Tile { width: parent.tw; icon: "terminal"; glyph: ""; label: Tr.t("Terminal"); onClicked: { cc.open = false; cc.sh("kitty >/dev/null 2>&1 &") } }
-                }
-                Timer { id: shotT; interval: 450; onTriggered: cc.bin(["rice-hotcorner", "shot", "region"]) }
-
-                // ---- the music: the cover as a cookie in a wavy ring, a wavy seek line, five buttons
-                Rectangle {
-                    width: parent.width; height: 176; radius: Look.sq ? 0 : (28); color: cc.card
-                    visible: Player.has
-                    opacity: cc.stg(5); transform: Translate { y: (1 - cc.stg(5)) * 22 }
-                    // the one Player ticks while this card is out
-                    Instantiator { model: cc.open && cc.tab === "control" ? 1 : 0
-                                   delegate: QtObject { Component.onCompleted: Player.hold(); Component.onDestruction: Player.release() } }
-                    Item {
-                        id: art
-                        x: 12; anchors.verticalCenter: parent.verticalCenter
-                        width: 152; height: 152
-                        WavyArc {
-                            anchors.fill: parent
-                            value: Player.frac
-                            moving: Player.playing && cc.open
-                            color: cc.primary
-                            track: pal.track
-                        }
-                        ShapeImage { anchors.centerIn: parent; width: 118; height: 118; kind: "cookie"; source: Player.art; empty: cc.cardHi
-                            SlowSpin { turn: 360; period: 24000; running: cc.open && Player.playing && !Look.lite } }
-                    }
-                    Column {
-                        x: art.x + art.width + 12; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - x - 14
-                        spacing: 4
-                        Text { width: parent.width; elide: Text.ElideRight; text: Player.title; color: cc.fg; font.family: Fonts.main; font.pixelSize: 15; font.weight: Font.DemiBold }
-                        Text { width: parent.width; elide: Text.ElideRight; text: Player.artist; color: cc.dim; font.family: Fonts.main; font.pixelSize: 12; visible: text !== "" }
-                        WavyLine {
-                            width: parent.width; height: 22
-                            value: Player.frac
-                            moving: Player.playing && cc.open
-                            seekable: true
-                            color: cc.primary
-                            track: pal.track
-                            onMoved: function(v) { Player.seekTo(v) }
-                        }
-                        Text { text: Player.clock(Player.pos) + "  /  " + Player.clock(Player.length); color: cc.dim; font.family: Fonts.numbers; font.pixelSize: 11; visible: Player.length > 0 }
-                        Row {
-                            spacing: 4
-                            topPadding: 2
-                            Repeater {
-                                model: [{ i: "skip_previous", g: "\uf048", a: "prev" }, { i: "fast_rewind", g: "\uf04a", a: "back" },
-                                        { i: "play", g: "", a: "toggle" },
-                                        { i: "fast_forward", g: "\uf04e", a: "fwd" }, { i: "skip_next", g: "\uf051", a: "next" }]
-                                delegate: Rectangle {
-                                    readonly property bool big: modelData.a === "toggle"
-                                    width: big ? 54 : 34; height: 38; radius: Look.sq ? 0 : (pm.pressed ? 12 : 19)
-                                    color: big ? cc.primary : (pm.containsMouse ? cc.cardHi : Qt.rgba(1, 1, 1, 0.06))
-                                    Behavior on radius { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                                    MIcon { anchors.centerIn: parent; size: parent.big ? 21 : 16; filled: true
-                                        name: parent.big ? (Player.playing ? "pause" : "play_arrow") : modelData.i
-                                        glyph: parent.big ? (Player.playing ? "\uf04c" : "\uf04b") : modelData.g
-                                        color: parent.big ? cc.inkPrimary : cc.fg }
-                                    MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (modelData.a === "toggle") Player.toggle()
-                                            else if (modelData.a === "next") Player.next()
-                                            else if (modelData.a === "prev") Player.prev()
-                                            else Player.seekBy(modelData.a === "back" ? -10 : 10)
-                                        } }
-                                }
-                            }
-                        }
-                    }
+                    colors: pal
+                    states: cc.controlStates
+                    scrollHost: fl
+                    motionEnabled: cc.motionEnabled
+                    mediaComponent: largePlayer
+                    active: cc.visible && cc.tab === "control"
+                    onControlActivated: key => cc.activateControl(key)
+                    onControlDetails: key => cc.openDetails(key)
+                    onControlAdjusted: (key, value) => cc.adjustControl(key, value)
                 }
 
                 // ---- notifications
                 Item {
+                    visible: !controls.editing
                     width: parent.width; height: 40
-                    opacity: cc.stg(6); transform: Translate { y: (1 - cc.stg(6)) * 22 }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter; spacing: 8
                         MIcon { size: 17; name: "notifications"; glyph: ""; color: cc.fg; anchors.verticalCenter: parent.verticalCenter }
@@ -461,7 +495,7 @@ PanelWindow {
                         Text { visible: cc.nf && cc.nf.shellMode; text: cc.nf ? cc.nf.count + (cc.nf.count === 1 ? Tr.t(" notification") : Tr.t(" notifications")) : ""; color: cc.dim; font.family: Fonts.main; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Rectangle {
-                        visible: cc.nf && cc.nf.shellMode && cc.nf.count > 0
+                        visible: !controls.editing && cc.nf && cc.nf.shellMode && cc.nf.count > 0
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         width: ca.implicitWidth + 26; height: 32; radius: Look.sq ? 0 : (16); color: cam.containsMouse ? cc.cardHi : cc.card
                         Row { id: ca; anchors.centerIn: parent; spacing: 5
@@ -473,7 +507,7 @@ PanelWindow {
                 // V5.03: one group per app, newest first. A group of more than one shows its newest card on a stack
                 // (the others peek out under it) and a header: how many, Show all, and an X that clears the group.
                 Repeater {
-                    model: cc.groups
+                    model: controls.editing ? [] : cc.groups
                     delegate: Column {
                         id: grp
                         required property var modelData
@@ -482,7 +516,6 @@ PanelWindow {
                         readonly property bool opened: cc.openGroups[modelData.app] === true
                         width: ctl.width
                         spacing: 6
-                        opacity: cc.stg(7 + Math.min(index, 4)); transform: Translate { y: (1 - cc.stg(7 + Math.min(index, 4))) * 26 }
                         Item {
                             visible: grp.many
                             width: parent.width; height: 32
@@ -501,12 +534,12 @@ PanelWindow {
                                 Rectangle {
                                     height: 30; width: gsr.implicitWidth + 22; radius: Look.sq ? 0 : 15
                                     color: gsm.containsMouse ? cc.cardHi : cc.card
-                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(120) } }
                                     Row { id: gsr; anchors.centerIn: parent; spacing: 4
                                         Text { anchors.verticalCenter: parent.verticalCenter; text: grp.opened ? Tr.t("Show less") : Tr.t("Show all")
                                             color: cc.fg; font.family: Fonts.main; font.pixelSize: 12 }
                                         MIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "expand_more"; glyph: ""; color: cc.fg
-                                            rotation: grp.opened ? 180 : 0; Behavior on rotation { NumberAnimation { duration: 260; easing.type: Easing.OutBack } } } }
+                                            rotation: grp.opened ? 180 : 0; Behavior on rotation { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutBack } } } }
                                     MouseArea { id: gsm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: { const o = Object.assign({}, cc.openGroups); o[grp.modelData.app] = !grp.opened; cc.openGroups = o } }
                                 }
@@ -537,7 +570,7 @@ PanelWindow {
                 }
                 // nothing new
                 Column {
-                    visible: cc.nf && cc.nf.shellMode && cc.nf.count === 0
+                    visible: !controls.editing && cc.nf && cc.nf.shellMode && cc.nf.count === 0
                     width: parent.width
                     topPadding: 18; bottomPadding: 18
                     spacing: 8
@@ -547,7 +580,7 @@ PanelWindow {
                 }
                 // swaync shows them
                 Rectangle {
-                    visible: !(cc.nf && cc.nf.shellMode)
+                    visible: !controls.editing && !(cc.nf && cc.nf.shellMode)
                     width: parent.width; height: 120; radius: Look.sq ? 0 : (22); color: cc.card
                     Column {
                         x: 16; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 32; spacing: 8
@@ -574,7 +607,6 @@ PanelWindow {
                 // the time
                 Rectangle {
                     width: parent.width; height: 140; radius: Look.sq ? 0 : (28); color: cc.container
-                    opacity: cc.stg(1); transform: Translate { y: (1 - cc.stg(1)) * 22 }
                     clip: true
                     Blob { width: 150; height: 150; x: parent.width - 120; y: -30; kind: Look.shape; color: Qt.rgba(1, 1, 1, 0.06)
                         SlowSpin { turn: 360; period: 40000; running: cc.open && cc.tab === "overview" } }
@@ -621,13 +653,13 @@ PanelWindow {
                     width: parent.width
                     spacing: 8
                     Repeater {
-                        model: [{ k: "cpu", n: "CPU", s: "pentagon" }, { k: "ram", n: "RAM", s: "cookie" }, { k: "gpu", n: "GPU", s: "circle" }]
+                        model: [{ k: "cpu", n: "CPU" }, { k: "ram", n: "RAM" }, { k: "gpu", n: "GPU" }]
                         delegate: Rectangle {
                             width: (ov.width - 16) / 3; height: 120; radius: Look.sq ? 0 : (24); color: cc.card
                             Item {
                                 anchors.horizontalCenter: parent.horizontalCenter; y: 12
                                 width: 72; height: 72
-                                Blob { anchors.fill: parent; kind: modelData.s; color: cc.container }
+                                Blob { anchors.fill: parent; kind: Look.shape; color: cc.container }
                                 Text { anchors.centerIn: parent; text: (cc.st[modelData.k] || 0) + "%"; color: cc.inkContainer; font.family: Fonts.numbers; font.pixelSize: 18; font.weight: Font.DemiBold }
                             }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 10; text: modelData.n; color: cc.dim; font.family: Fonts.main; font.pixelSize: 12 }
@@ -636,5 +668,60 @@ PanelWindow {
                 }
             }
         }
+        Loader {
+            id: editFooter
+            active: cc.tab === "control"
+            x: 16; y: parent.height - height - 13
+            width: parent.width - 32; height: controls.editing && controls.status !== "" ? 54 : 34
+            sourceComponent: controls.footer
+        }
+        Loader {
+            id: audioPage
+            readonly property real contentHeight: item ? item.contentHeight : 0
+            anchors.fill: fl
+            active: cc.tab === "audio" && cc.visible
+            sourceComponent: Flickable {
+                id: audioView
+                contentHeight: audioContent.y + audioContent.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                Controls.ScrollBar.vertical: Controls.ScrollBar { }
+                Column {
+                    id: audioContent
+                    readonly property var colors: pal
+                    x: 4; y: 4
+                    width: audioView.width - 12
+                    spacing: 8
+                    AudioPlayer { width: parent.width; pal: audioContent.colors }
+                    AudioMixer { width: parent.width; pal: audioContent.colors }
+                }
+            }
+        }
+
+    }
+
+    ControlCenterGallery {
+        id: gallery
+        visible: cc.open && controls.galleryOpen && cc.tab === "control"
+        readonly property real inset: panel.border.width + 3
+        readonly property bool beside: panel.x >= 315
+        width: beside ? Math.min(380, panel.x - 24) : Math.max(0, Math.min(380, panel.width - 2 * inset))
+        x: beside ? panel.x - width - 12 : panel.x + (panel.width - width) / 2
+        y: beside ? panel.y : panel.y + fl.y + (fl.height - height) / 2
+        maximumHeight: Math.max(0, Math.min(beside ? panel.availableHeight : fl.height, 620))
+        z: 8
+        colors: pal
+        available: controls.availableControls
+        states: cc.controlStates
+        dragSurface: cc.contentItem
+        canDrag: beside
+        onDismissed: controls.toggleGallery()
+        onAddRequested: (key, size) => {
+            controls.add(key, size)
+            if (!beside) controls.toggleGallery()
+        }
+        onDragStarted: (key, size) => controls.startGalleryDrag(key, size, cc.contentItem)
+        onDragPosition: position => controls.moveGalleryDrag(position)
+        onDragFinished: drop => controls.finishGalleryDrag(drop)
     }
 }

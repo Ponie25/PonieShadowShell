@@ -5,6 +5,7 @@
   rice-niri print                  show what would be written
   rice-niri check                  write it to a temporary file and let niri validate it
   rice-niri state                  JSON: {version, features, path, ok}
+  rice-niri panel-motion           active Settings motion for shell panels, as JSON
 
 The config is made from the same settings the Settings app keeps for Hyprland (~/.config/rice/hypr.json:
 gaps, borders, corners, shadows, blur, animations, keyboard, monitors, your keybinds and autostart), the
@@ -459,17 +460,38 @@ def spring(d, k):
     return ["spring damping-ratio=%s stiffness=%d epsilon=0.0001" % (flt(d), k)]
 
 
-def animations(f, s, gaming, fx):
+def motion_profile(s, gaming, fx):
     a = s.get("anim") or {}
-    if a.get("enabled") is False or (gaming and not fx["keep_anim"]):
-        return block("animations", ["off"])
+    enabled = a.get("enabled") is not False and (not gaming or fx["keep_anim"])
     style = a.get("style", "calm")
     style = OLD_STYLES.get(style, style)
-    op, cl, sp = MOTION.get(style, MOTION["calm"])
+    if style not in MOTION:
+        style = "calm"
     pct = clampf(a.get("speed", 100), 50, 200, 100)
+    slowdown = round(100.0 / pct, 3) if abs(pct - 100) > 0.5 else 1.0
+    return enabled, style, slowdown
+
+
+def panel_motion(f, s, gaming, fx):
+    enabled, style, slowdown = motion_profile(s, gaming, fx)
+    opening, closing, _ = MOTION[style]
+
+    def transition(spec):
+        _, ms, points = spec
+        return {"duration": round(ms * slowdown), "curve": [*points, 1, 1] if f.bezier else []}
+
+    return {"enabled": enabled, "style": style, "slowdown": slowdown,
+            "opening": transition(opening), "closing": transition(closing)}
+
+
+def animations(f, s, gaming, fx):
+    enabled, style, slowdown = motion_profile(s, gaming, fx)
+    if not enabled:
+        return block("animations", ["off"])
+    op, cl, sp = MOTION[style]
     L = []
-    if abs(pct - 100) > 0.5:
-        L.append("slowdown %s" % flt(round(100.0 / pct, 3)))
+    if slowdown != 1.0:
+        L.append("slowdown %s" % flt(slowdown))
     L += block("workspace-switch", spring(*sp["ws"]))
     L += block("window-open", easing(f, *op))
     L += block("window-close", easing(f, *cl))
@@ -561,8 +583,6 @@ def input_section(s):
         tp.append("scroll-factor %s" % flt(round(tsf, 2)))
     tp.append("dwt")
     L = block("keyboard", kb) + block("mouse", mouse) + block("touchpad", tp)
-    # like Hyprland's follow_mouse = 1 (off by default in niri: it is easy to lose focus by accident)
-    L += ["focus-follows-mouse max-scroll-amount=\"0%\"", "warp-mouse-to-focus"]
     return block("input", L)
 
 
@@ -1058,6 +1078,9 @@ def main(a):
             ours = False
         print(json.dumps({"version": ".".join(str(x) for x in ver) if ver else "", "features": F(ver).json(),
                           "path": OUT, "ours": ours}))
+    elif c == "panel-motion":
+        fx, gaming, _ = effects()
+        print(json.dumps(panel_motion(F(version()), jload(RICE + "/hypr.json", {}), gaming, fx)))
     else:
         print(__doc__)
         sys.exit(2)

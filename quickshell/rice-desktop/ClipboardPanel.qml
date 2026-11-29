@@ -13,7 +13,7 @@ PanelWindow {
     id: cb
     property bool open: false
     property real t: 0
-    Behavior on t { NumberAnimation { duration: cb.open ? (Look.lite ? 240 : 520) : 200; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(cb.open ? (Look.lite ? 240 : 520) : 200); easing.type: Easing.Linear } }
     function ease(p) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 4) }
     readonly property real et: ease(t)
     onOpenChanged: {
@@ -103,8 +103,8 @@ PanelWindow {
 
     // ---------- the window ----------
     visible: open || (t > 0.01 && !closeT.done)
-    Timer { id: closeT; property bool done: false; interval: 600; running: !cb.open; onRunningChanged: if (running) done = false; onTriggered: done = true }
-    NiriBlur { win: cb; items: [card]; radius: Look.sq ? 0 : (card.radius); on: cb.open && cb.t > 0.98 }
+    PanelCloseTimer { id: closeT; panelOpen: cb.open }
+    NiriBlur { win: cb; items: [card]; radius: Look.sq ? 0 : (card.radius); on: cb.open && cb.t > 0.98; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -120,7 +120,7 @@ PanelWindow {
         width: Math.min(560, cb.width - 32)
         // as tall as what it shows (up to 620)
         height: Math.min(cb.height - 120, 620, Math.max(340, list.y + list.contentHeight + 16))
-        Behavior on height { enabled: cb.t > 0.98; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: Look.motionEnabled && cb.t > 0.98; NumberAnimation { duration: Look.motionDuration(240); easing.type: Easing.OutCubic } }
         x: Math.round((cb.width - width) / 2)
         // it rises from the bottom edge with a soft landing
         y: cb.height - height - 40 + (1 - cb.et) * 80
@@ -155,8 +155,8 @@ PanelWindow {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 height: 36; radius: Look.sq ? 0 : (18); width: binRow.implicitWidth + 24
                 color: cb.armed ? "#e06c75" : (binM.containsMouse ? pal.cardHi : pal.card)
-                Behavior on color { ColorAnimation { duration: 150 } }
-                Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+                Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(150) } }
+                Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutBack } }
                 Row { id: binRow; anchors.centerIn: parent; spacing: 6
                     MIcon { anchors.verticalCenter: parent.verticalCenter; size: 17; name: "delete_sweep"; glyph: String.fromCodePoint(0xF0A7A); color: cb.armed ? "#2a0b0e" : cb.fg }
                     Text { visible: cb.armed; anchors.verticalCenter: parent.verticalCenter; text: Tr.t("Clear all?"); color: "#2a0b0e"; font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.DemiBold } }
@@ -207,8 +207,8 @@ PanelWindow {
                     readonly property bool on: cb.filter === modelData.k
                     height: 32; radius: Look.sq ? 0 : (on ? 12 : 16); width: chR.implicitWidth + 24
                     color: on ? cb.acc : (chM.containsMouse ? pal.cardHi : pal.card)
-                    Behavior on radius { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutBack } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(150) } }
                     Row { id: chR; anchors.centerIn: parent; spacing: 5
                         MIcon { anchors.verticalCenter: parent.verticalCenter; size: 15; name: modelData.i; glyph: String.fromCodePoint(modelData.g); color: parent.parent.on ? cb.ink : cb.dim }
                         Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.n; color: parent.parent.on ? cb.ink : cb.fg; font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.Medium } }
@@ -248,8 +248,8 @@ PanelWindow {
                     radius: Look.sq ? 0 : (row.sel ? 22 : 18)
                     color: row.sel ? Qt.rgba(cb.acc.r, cb.acc.g, cb.acc.b, 0.16) : (rm.containsMouse ? pal.cardHi : pal.card)
                     border.width: row.sel ? 2 : 0; border.color: cb.acc
-                    Behavior on radius { NumberAnimation { duration: 200 } }
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(140) } }
                 }
                 MouseArea { id: rm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onEntered: cb.cur = row.index; onClicked: cb.pick(row.index) }
@@ -286,7 +286,7 @@ PanelWindow {
                     anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     opacity: row.sel || rm.containsMouse ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                    Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(140) } }
                     Act { visible: row.modelData.kind === "text"; icon: "keep"; g: 0xF0403; onHit: cb.pin(row.index) }
                     Act { icon: "close"; g: 0xF0156; onHit: cb.remove(row.index) }
                 }
@@ -318,7 +318,7 @@ PanelWindow {
         signal hit()
         width: 34; height: 34; radius: Look.sq ? 0 : (am.pressed ? 10 : 17)
         color: am.containsMouse ? pal.cardHi : Qt.rgba(1, 1, 1, 0.06)
-        Behavior on radius { NumberAnimation { duration: 160 } }
+        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160) } }
         MIcon { anchors.centerIn: parent; size: 16; name: a.icon; glyph: String.fromCodePoint(a.g); color: cb.fg }
         MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: a.hit() }
     }

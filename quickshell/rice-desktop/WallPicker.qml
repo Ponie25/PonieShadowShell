@@ -20,7 +20,7 @@ PanelWindow {
     id: wp
     property bool open: false
     property real t: 0
-    Behavior on t { NumberAnimation { duration: wp.open ? (Look.lite ? 320 : 620) : 220; easing.type: Easing.Linear } }
+    Behavior on t { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(wp.open ? (Look.lite ? 320 : 620) : 220); easing.type: Easing.Linear } }
     function ease(p) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 4) }
     function clamp01(p) { return Math.max(0, Math.min(1, p)) }
     readonly property real et: ease(t)
@@ -32,8 +32,8 @@ PanelWindow {
 
     visible: open || (t > 0.01 && !closeT.done)
     // if the closing animation ever stalls (the compositor sent no frames for a moment), it still goes away
-    Timer { id: closeT; property bool done: false; interval: 600; running: !open; onRunningChanged: if (running) done = false; onTriggered: done = true }
-    NiriBlur { win: wp; items: [bar]; radius: Look.sq ? 0 : (bar.radius); on: wp.open && wp.et > 0.97 }
+    PanelCloseTimer { id: closeT; panelOpen: open }
+    NiriBlur { win: wp; items: [bar]; radius: Look.sq ? 0 : (bar.radius); on: wp.open && wp.et > 0.97; followTransforms: true }
     color: "transparent"
     anchors { top: true; left: true; right: true; bottom: true }
     exclusionMode: ExclusionMode.Ignore
@@ -88,7 +88,7 @@ PanelWindow {
     // where the carousel is (it glides to `sel`); `snap` puts it there at once (opening, a new search)
     property real pos: 0
     property bool snap: true
-    Behavior on pos { enabled: !wp.snap; NumberAnimation { duration: Look.lite ? 220 : 460; easing.type: Easing.OutQuint } }
+    Behavior on pos { enabled: Look.motionEnabled && !wp.snap; NumberAnimation { duration: Look.motionDuration(Look.lite ? 220 : 460); easing.type: Easing.OutQuint } }
     function go(i, now) {
         if (shown.length === 0) { sel = 0; return }
         sel = Math.max(0, Math.min(shown.length - 1, i))
@@ -217,7 +217,7 @@ PanelWindow {
                         // the small preview; a picture without one yet is read small (never at full size)
                         source: pc.w && pc.w.thumb ? "file://" + pc.w.thumb : ""
                         opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 180 } }
+                        Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(180) } }
                     }
                 }
             }
@@ -236,7 +236,7 @@ PanelWindow {
                 sourceSize.width: 1400; sourceSize.height: 900
                 source: still && w && w.live !== true ? "file://" + w.path : ""
                 opacity: status === Image.Ready && still ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 220 } }
+                Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220) } }
             }
         }
         // ... and their round shapes, all in one mask
@@ -296,12 +296,12 @@ PanelWindow {
                 Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (card.rad); color: pal.primary; opacity: card.focus0 ? flashS.v : 0 }
                 // a soft light while the pointer is on a card that is not in focus
                 Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (card.rad); color: "white"; opacity: cm.containsMouse && !card.focus0 ? 0.1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 150 } } }
+                    Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(150) } } }
                 // the far ones fade into the dark
                 Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (card.rad); color: "black"; opacity: 0.38 * wp.clamp01(Math.abs(card.d) - 0.6) }
                 // the one you have: your key color around it
                 Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (card.rad); color: "transparent"; border.width: 3; border.color: pal.primary
-                    opacity: card.cur ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 200 } } }
+                    opacity: card.cur ? 1 : 0; Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } } }
                 // a video without its preview yet
                 MIcon { anchors.centerIn: parent; visible: card.w !== null && card.w.live === true && !card.w.thumb && card.width > 60
                     size: 30; filled: true; name: "movie"; glyph: ""; color: pal.dim }
@@ -321,8 +321,8 @@ PanelWindow {
                     visible: scale > 0.01 && card.width > 70
                     width: 34; height: 34; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 14
                     scale: card.cur ? 1 : 0; rotation: card.cur ? 0 : -120
-                    Behavior on scale { NumberAnimation { duration: 460; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-                    Behavior on rotation { NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
+                    Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(460); easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                    Behavior on rotation { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(460); easing.type: Easing.OutCubic } }
                     Blob { anchors.fill: parent; kind: Look.shape; color: pal.primary }
                     MIcon { anchors.centerIn: parent; size: 18; filled: true; name: "check"; glyph: ""; color: pal.inkPrimary }
                 }
@@ -334,8 +334,8 @@ PanelWindow {
                     anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 14
                     width: 40; height: 40; radius: Look.sq ? 0 : (stM.containsMouse ? 14 : 20)
                     color: fav ? pal.primary : Qt.rgba(0, 0, 0, 0.5)
-                    Behavior on radius { NumberAnimation { duration: 200 } }
-                    Behavior on color { ColorAnimation { duration: 200 } }
+                    Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
+                    Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(200) } }
                     scale: card.focus0 ? 1 + 0.25 * starS.v : 1
                     MIcon { anchors.centerIn: parent; size: 20; filled: starB.fav; name: "star"; glyph: ""; color: starB.fav ? pal.inkPrimary : "white" }
                     MouseArea { id: stM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; enabled: card.focus0
@@ -347,7 +347,7 @@ PanelWindow {
                     width: Math.min(parent.width - 28, nmT.implicitWidth + 26); height: 30; radius: Look.sq ? 0 : (15)
                     color: Qt.rgba(0, 0, 0, 0.5)
                     opacity: card.focus0 && Math.abs(card.d) < 0.3 ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    Behavior on opacity { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } }
                     Text { id: nmT; anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 26); elide: Text.ElideRight
                         text: card.w ? card.w.name : ""; color: "white"; font.family: Fonts.main; font.pixelSize: 12; font.weight: Font.Medium }
                 }
@@ -461,8 +461,8 @@ PanelWindow {
                         // the chosen one is a full pill, the others a softer square (Material 3 button group)
                         radius: Look.sq ? 0 : (on ? 22 : 12)
                         color: on ? pal.primary : (chM.containsMouse ? pal.cardHi : pal.card)
-                        Behavior on radius { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                        Behavior on color { ColorAnimation { duration: 180 } }
+                        Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(320); easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                        Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(180) } }
                         Row {
                             id: chRow
                             anchors.centerIn: parent
@@ -472,7 +472,7 @@ PanelWindow {
                                 font.family: Fonts.main; font.pixelSize: 13; font.weight: Font.DemiBold }
                         }
                         scale: chM.pressed ? 0.94 : 1
-                        Behavior on scale { NumberAnimation { duration: 160 } }
+                        Behavior on scale { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(160) } }
                         MouseArea { id: chM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wp.kind = modelData.k }
                     }
                 }
@@ -506,9 +506,9 @@ PanelWindow {
             width: setRow.implicitWidth + 40; height: 52
             radius: Look.sq ? 0 : (setM.pressed ? 14 : 26)
             color: inUse ? pal.container : pal.primary
-            Behavior on radius { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-            Behavior on color { ColorAnimation { duration: 220 } }
-            Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(220); easing.type: Easing.OutBack } }
+            Behavior on color { enabled: Look.motionEnabled; ColorAnimation { duration: Look.motionDuration(220) } }
+            Behavior on width { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(260); easing.type: Easing.OutCubic } }
             Row {
                 id: setRow
                 anchors.centerIn: parent
@@ -529,7 +529,7 @@ PanelWindow {
         signal hit()
         width: 44; height: 44
         Rectangle { anchors.fill: parent; radius: Look.sq ? 0 : (ibm.pressed ? 14 : 22); color: ibm.containsMouse ? pal.cardHi : pal.card
-            Behavior on radius { NumberAnimation { duration: 200 } } }
+            Behavior on radius { enabled: Look.motionEnabled; NumberAnimation { duration: Look.motionDuration(200) } } }
         MIcon { anchors.centerIn: parent; size: 20; filled: true; name: ib.icon; glyph: ""; color: pal.fg }
         MouseArea { id: ibm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.hit() }
     }

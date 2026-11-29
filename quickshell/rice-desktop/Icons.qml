@@ -2,6 +2,7 @@ pragma Singleton
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "DockLayout.js" as DockLayout
 
 // App icons as plain picture files. Icons.get(name, fallback) gives "file://..." (or "" while it is still being
 // looked up, or when there is none): use it in an Image or an IconImage instead of Quickshell.iconPath.
@@ -55,16 +56,7 @@ Singleton {
         return ""
     }
 
-    // our own apps (Files, Photos, Music, Videos) are Quickshell windows: their title says which one, so they get
-    // their own entry and icon (darkshadow-files ...) instead of Quickshell's
-    function appKey(appId, title) {
-        const id = String(appId || "").toLowerCase()
-        if (id === "" || id.indexOf("quickshell") >= 0) {
-            const m = /^(Files|Photos|Music|Videos)( — |$)/.exec(String(title || ""))
-            if (m) return "darkshadow-" + m[1].toLowerCase()
-        }
-        return id
-    }
+    function appKey(appId, title) { return DockLayout.windowKey(appId, title) }
     function get(n, fallback) {
         const r = ic.rev                // (makes the binding depend on new lookups)
         const p = one(n)

@@ -10,6 +10,9 @@ In it: ~/.config/rice (every setting, your themes and presets), the Hyprland fil
 (~/.config/hypr/rice-*.lua and rice-*.conf), your avatar, and the wallpaper you use (the picture itself, so it
 still works on a new computer). Not in it: your files, passwords, Wi-Fi networks, or the shell itself.
 """
+from contextlib import contextmanager
+import fcntl
+import gzip
 import io
 import json
 import os
@@ -17,7 +20,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
+import zlib
 
 HOME = os.path.expanduser("~")
 BIN = HOME + "/.local/bin/"
@@ -35,14 +40,15 @@ def what():
         dirs[:] = [d for d in dirs if d not in ("cache", "tmp")]
         for f in files:
             p = os.path.join(root, f)
-            if os.path.islink(p) or f.endswith((".tmp", ".lock")):
+            if os.path.islink(p) or f.endswith((".tmp", ".lock")) or not os.path.isfile(p):
                 continue
             out.append(("home/" + os.path.relpath(p, HOME), p))
     hypr = HOME + "/.config/hypr"
     if os.path.isdir(hypr):
         for f in sorted(os.listdir(hypr)):
-            if f.startswith("rice-") and f.endswith((".lua", ".conf")) and os.path.isfile(os.path.join(hypr, f)):
-                out.append(("home/.config/hypr/" + f, os.path.join(hypr, f)))
+            p = os.path.join(hypr, f)
+            if f.startswith("rice-") and f.endswith((".lua", ".conf")) and not os.path.islink(p) and os.path.isfile(p):
+                out.append(("home/.config/hypr/" + f, p))
     for f in (".face", ".face.icon"):
         if os.path.isfile(HOME + "/" + f) and not os.path.islink(HOME + "/" + f):
             out.append(("home/" + f, HOME + "/" + f))
@@ -57,13 +63,18 @@ def wallpaper():
     return p if os.path.isfile(p) and os.path.getsize(p) < 80 * 1024 * 1024 else ""
 
 
-def save(folder, quiet=False):
+@contextmanager
+def locked(path):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def save(folder, quiet=False, prefix="darkshadow-setup"):
     folder = os.path.abspath(os.path.expanduser(folder or DEFAULT_DIR))
-    os.makedirs(folder, exist_ok=True)
-    stem = "darkshadow-setup-" + time.strftime("%Y-%m-%d-%H%M%S")
-    path, n = os.path.join(folder, stem + ".dsbackup"), 2
-    while os.path.exists(path):           # never over another backup
-        path, n = os.path.join(folder, "%s-%d.dsbackup" % (stem, n)), n + 1
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    stem = prefix + "-" + time.strftime("%Y-%m-%d-%H%M%S")
     files = what()
     wall = wallpaper()
     try:
@@ -73,30 +84,69 @@ def save(folder, quiet=False):
     meta = {"format": FORMAT, "app": "DarkShadow's Shell", "made": time.strftime("%Y-%m-%d %H:%M"), "version": ver,
             "host": os.uname().nodename, "wallpaper": os.path.basename(wall) if wall else "", "wallpaper_path": wall,
             "files": len(files)}
-    tmp = path + ".part"
-    with tarfile.open(tmp, "w:gz") as t:
-        data = json.dumps(meta, indent=1).encode()
-        ti = tarfile.TarInfo("backup.json"); ti.size = len(data); ti.mtime = int(time.time())
-        t.addfile(ti, io.BytesIO(data))
-        for arc, real in files:
-            try:
+    fd, tmp = tempfile.mkstemp(prefix=".backup-", suffix=".part", dir=folder)
+    os.close(fd)
+    try:
+        with tarfile.open(tmp, "w:gz", dereference=True) as t:
+            data = json.dumps(meta, indent=1).encode()
+            ti = tarfile.TarInfo("backup.json")
+            ti.size = len(data)
+            ti.mtime = int(time.time())
+            t.addfile(ti, io.BytesIO(data))
+            for arc, real in files:
                 t.add(real, arcname=arc, recursive=False)
-            except OSError:
-                pass
-        if wall:
-            t.add(wall, arcname="wallpaper/" + os.path.basename(wall), recursive=False)
-    os.replace(tmp, path)
+            if wall:
+                t.add(os.path.realpath(wall), arcname="wallpaper/" + os.path.basename(wall), recursive=False)
+        if os.path.getsize(tmp) > MAX_RESTORE:
+            raise ValueError("backup exceeds the restore size limit")
+        with locked(os.path.join(folder, ".backup.lock")):
+            path, n = os.path.join(folder, stem + ".dsbackup"), 2
+            while os.path.lexists(path):
+                path = os.path.join(folder, "%s-%d.dsbackup" % (stem, n))
+                n += 1
+            os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     if not quiet:
         print(path)
     return path
 
 
+def verify_archive(path):
+    if not os.path.isfile(path) or os.path.getsize(path) > MAX_RESTORE:
+        raise ValueError("not a backup file: " + path)
+    with gzip.open(path, "rb") as stream, tarfile.open(fileobj=stream, mode="r:") as t:
+        info = t.getmember("backup.json")
+        if not info.isfile():
+            raise ValueError("missing backup metadata")
+        with t.extractfile(info) as data:
+            meta = json.load(data)
+        if (not isinstance(meta, dict) or meta.get("app") != "DarkShadow's Shell"
+                or type(meta.get("format")) is not int or not 1 <= meta["format"] <= FORMAT):
+            raise ValueError("unsupported DarkShadow backup format")
+        wall = meta.get("wallpaper", "")
+        if not isinstance(wall, str) or os.path.basename(wall) != wall or wall in (".", ".."):
+            raise ValueError("invalid wallpaper name in backup")
+        files = [m.name for m in safe_members(t) if m.isfile()]
+        saved_wall = [name for name in files if name.startswith("wallpaper/")]
+        if saved_wall != (["wallpaper/" + wall] if wall else []):
+            raise ValueError("backup wallpaper does not match its metadata")
+        if type(meta.get("files")) is not int or meta["files"] != len(files) - len(saved_wall):
+            raise ValueError("backup files do not match their metadata")
+        # Tar may stop at the end marker before gzip checks the checksum and trailer.
+        while stream.read(1024 * 1024):
+            pass
+    return meta
+
+
+ARCHIVE_ERRORS = (OSError, tarfile.TarError, KeyError, ValueError, EOFError, zlib.error)
+
+
 def read_meta(path):
     try:
-        with tarfile.open(path, "r:gz") as t:
-            f = t.extractfile("backup.json")
-            return json.loads(f.read().decode()) if f else None
-    except (OSError, tarfile.TarError, KeyError, ValueError):
+        return verify_archive(path)
+    except ARCHIVE_ERRORS:
         return None
 
 
@@ -104,13 +154,17 @@ def cmd_list(folder):
     folder = os.path.abspath(os.path.expanduser(folder or DEFAULT_DIR))
     out = []
     if os.path.isdir(folder):
-        for f in os.listdir(folder):
-            if f.endswith(".dsbackup"):
-                p = os.path.join(folder, f)
-                m = read_meta(p) or {}
-                out.append({"path": p, "name": f, "size": os.path.getsize(p), "made": m.get("made", ""),
-                            "version": m.get("version", ""), "host": m.get("host", ""), "ok": bool(m),
-                            "mtime": os.path.getmtime(p)})
+        for entry in os.scandir(folder):
+            if not entry.name.endswith(".dsbackup") or not entry.is_file():
+                continue
+            try:
+                stat = entry.stat()
+            except OSError:
+                continue
+            m = read_meta(entry.path) or {}
+            out.append({"path": entry.path, "name": entry.name, "size": stat.st_size, "made": m.get("made", ""),
+                        "version": m.get("version", ""), "host": m.get("host", ""), "ok": bool(m),
+                        "mtime": stat.st_mtime})
     out.sort(key=lambda b: -b["mtime"])
     print(json.dumps({"folder": folder, "backups": out}))
 
@@ -118,11 +172,15 @@ def cmd_list(folder):
 def safe_members(t):
     """only plain files and folders, only under home/ or wallpaper/, never out of them"""
     good = []
+    seen = set()
     for m in t.getmembers():
         n = m.name
+        if n in seen:
+            raise ValueError("duplicate entry in DarkShadow backup: " + n)
+        seen.add(n)
         if n == "backup.json":
             continue
-        if not (m.isfile() or m.isdir()) or n.startswith("/") or ".." in n.split("/"):
+        if not (m.isfile() or m.isdir()) or n.startswith("/") or ".." in n.split("/") or os.path.normpath(n) != n:
             raise ValueError("this is not a DarkShadow backup (it has " + n + ")")
         if not (n.startswith("home/.config/rice/") or n.startswith("home/.config/hypr/rice-") or n in ("home/.face", "home/.face.icon")
                 or (n.startswith("wallpaper/") and n.count("/") == 1)):
@@ -131,67 +189,113 @@ def safe_members(t):
     return good
 
 
+def restore_path(name):
+    if name.startswith("wallpaper/"):
+        root = os.path.join(HOME, "Pictures/Wallpapers")
+        dest = os.path.join(root, os.path.basename(name))
+    else:
+        dest = os.path.join(HOME, name[len("home/"):])
+        root = HOME
+        for directory in (".config/rice", ".config/hypr"):
+            if name.startswith("home/" + directory + "/"):
+                root = os.path.join(HOME, directory)
+                break
+    allowed = os.path.realpath(root)
+    parent = os.path.realpath(os.path.dirname(dest))
+    if os.path.commonpath([allowed, parent]) != allowed:
+        raise ValueError("restore destination is outside its settings directory")
+    return dest
+
+
+def apply_restored(wall):
+    cmds = [[BIN + "rice-effects", "apply", "--no-reload"]]
+    try:
+        with open(HOME + "/.config/rice/wallpapers.json") as saved:
+            managed = json.load(saved).get("manage") is not False
+    except (OSError, ValueError, AttributeError):
+        managed = True
+    if managed and wall and os.path.isfile(HOME + "/Pictures/Wallpapers/" + wall):
+        cmds.append([BIN + "rice-walls", "set", HOME + "/Pictures/Wallpapers/" + wall])
+    if os.access(BIN + "rice-wm", os.X_OK):
+        cmds.append([BIN + "rice-wm", "reload"])
+    else:
+        cmds.append(["hyprctl", "reload"])
+    cmds += [[BIN + "rice-bar", "start"], [BIN + "rice-desktop", "restart"]]
+    warnings = []
+    for cmd in cmds:
+        if not (shutil.which(cmd[0]) or os.access(cmd[0], os.X_OK)):
+            continue
+        try:
+            # rice-walls allows 120 seconds for the wallpaper and its palette to be applied.
+            timeout = 130 if cmd[0] == BIN + "rice-walls" else 90
+            result = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+            if result.returncode != 0:
+                warnings.append(os.path.basename(cmd[0]))
+        except (OSError, subprocess.TimeoutExpired):
+            warnings.append(os.path.basename(cmd[0]))
+    return warnings
+
+
 def restore(path, before=True, out=True):
     path = os.path.abspath(os.path.expanduser(path))
-    if not os.path.isfile(path) or os.path.getsize(path) > MAX_RESTORE:
-        sys.exit("rice-backup: not a backup file: " + path)
-    meta = read_meta(path)
-    if not meta or meta.get("app") != "DarkShadow's Shell" or int(meta.get("format", 0)) > FORMAT:
-        sys.exit("rice-backup: this is not a DarkShadow backup (or one from a newer version)")
+    prepared = []
+    keep = ""
     try:
-        with tarfile.open(path, "r:gz") as t:
-            members = safe_members(t)
-            # what is here now is kept first, so a restore can always be undone (a profile switch, V6.55, does not
-            # need it: rice-profile keeps the profile you leave)
+        with locked(HOME + "/.cache/rice/backup-restore.lock"):
+            meta = verify_archive(path)
+            with tarfile.open(path, "r:gz") as t:
+                for m in safe_members(t):
+                    # Installation metadata belongs to the running shell, not the restored user setup.
+                    if m.name in ("home/.config/rice/version", "home/.config/rice/repo", "home/.config/rice/installed.sums"):
+                        continue
+                    dest = restore_path(m.name)
+                    if m.isdir():
+                        os.makedirs(dest, exist_ok=True)
+                        continue
+                    parent = os.path.dirname(dest)
+                    os.makedirs(parent, exist_ok=True)
+                    if os.path.isdir(dest) and not os.path.islink(dest):
+                        raise IsADirectoryError(dest)
+                    # Prepare all file contents before replacing any destination.
+                    with tempfile.NamedTemporaryFile(prefix=".restore-", suffix=".tmp", dir=parent, delete=False) as temp:
+                        prepared.append((temp.name, dest))
+                        with t.extractfile(m) as src:
+                            shutil.copyfileobj(src, temp)
+                        os.fchmod(temp.fileno(), m.mode & 0o777)
+            # A profile switch handles its own copy of the settings it is leaving.
             if before:
-                keep = save(DEFAULT_DIR, True)
-                os.replace(keep, os.path.join(DEFAULT_DIR, "before-restore-" + time.strftime("%Y-%m-%d-%H%M%S") + ".dsbackup"))
-            walls = HOME + "/Pictures/Wallpapers"
-            for m in members:
-                # V6.55: the shell's own record of which version is installed (and where its repo is) stays as it is
-                # here: an older backup or profile made the updater think an old version was back
-                if m.name in ("home/.config/rice/version", "home/.config/rice/repo"):
-                    continue
-                if m.name.startswith("wallpaper/"):
-                    os.makedirs(walls, exist_ok=True)
-                    dest = os.path.join(walls, os.path.basename(m.name))
-                else:
-                    dest = os.path.join(HOME, m.name[len("home/"):])
-                if m.isdir():
-                    os.makedirs(dest, exist_ok=True)
-                    continue
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                src = t.extractfile(m)
-                tmp = dest + ".restore-tmp"
-                with open(tmp, "wb") as o:
-                    shutil.copyfileobj(src, o)
-                os.replace(tmp, dest)
-    except (tarfile.TarError, ValueError) as e:
-        sys.exit("rice-backup: " + str(e))
-    # start again with it: Hyprland reads its files, then the wallpaper, the bar and the shell
-    wall = meta.get("wallpaper", "")
-    cmds = [["hyprctl", "reload"]]
-    if wall and os.path.isfile(HOME + "/Pictures/Wallpapers/" + wall):
-        cmds.append([BIN + "rice-walls", "set", HOME + "/Pictures/Wallpapers/" + wall])
-    cmds += [[BIN + "rice-bar", "start"], [BIN + "rice-desktop", "restart"]]
-    for c in cmds:
-        if shutil.which(c[0]) or os.access(c[0], os.X_OK):
-            subprocess.run(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+                keep = save(DEFAULT_DIR, quiet=True, prefix="before-restore")
+            for temp, dest in prepared:
+                os.replace(temp, dest)
+            warnings = apply_restored(meta.get("wallpaper", ""))
+    except ARCHIVE_ERRORS as e:
+        recovery = f" (previous settings saved in {keep})" if keep else ""
+        sys.exit(f"rice-backup: {e}{recovery}")
+    finally:
+        for temp, _ in prepared:
+            if os.path.exists(temp):
+                os.unlink(temp)
     if out:
-        print(json.dumps({"restored": path, "made": meta.get("made", ""), "before": "before-restore" if before else ""}))
+        print(json.dumps({"restored": path, "made": meta.get("made", ""), "before": "before-restore" if keep else "",
+                          "rollback": keep, "warnings": warnings}))
+    elif warnings:
+        print("rice-backup: could not reapply " + ", ".join(warnings), file=sys.stderr)
 
 
 def main(a):
     cmd = a[1] if len(a) > 1 else ""
-    if cmd == "save":
-        save(a[2] if len(a) > 2 else "")
-    elif cmd == "list":
-        cmd_list(a[2] if len(a) > 2 else "")
-    elif cmd == "restore" and len(a) > 2:
-        restore(a[2])
-    else:
-        print(__doc__.strip())
-        sys.exit(1)
+    try:
+        if cmd == "save":
+            save(a[2] if len(a) > 2 else "")
+        elif cmd == "list":
+            cmd_list(a[2] if len(a) > 2 else "")
+        elif cmd == "restore" and len(a) > 2:
+            restore(a[2])
+        else:
+            print(__doc__.strip())
+            sys.exit(1)
+    except ARCHIVE_ERRORS as e:
+        sys.exit(f"rice-backup: {e}")
 
 
 if __name__ == "__main__":
