@@ -1,5 +1,10 @@
 # Changelog
 
+## V6.83: Ponie setup
+- A fresh install defaults to niri and creates the active Ponie profile with the bundled settings and Sakura Night wallpaper.
+- Update Center tracks the `ponie-setup` branch of PonieShadowShell.
+- Niri dock clicks and the window switcher can bring back minimized windows. The Ponie setup includes the terminal, minimize and float shortcuts.
+
 ## V6.82: Frame fixed for real
 - **Frame**: the bar sat a whole bar higher than the edge, with the wallpaper under it. Quickshell sets a window back to "keep clear of the others" whenever its reserved room is set, so the bar's "ignore the others" did not hold and it moved above the room the frame keeps for it. The bar now asks for that directly (`exclusiveZone: -1`), so it lies on the edge, corner to corner, and the frame joins it
 

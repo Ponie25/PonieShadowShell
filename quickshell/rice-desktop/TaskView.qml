@@ -48,7 +48,8 @@ PanelWindow {
                 if (tv.mode !== "overview") {
                     const n = tv.mru.length
                     if (n === 0) { tv.hide(); return }
-                    tv.sel = tv.mode === "back" ? n - 1 : (n > 1 ? 1 : 0)
+                    const current = tv.d.wm === "niri" ? tv.mru.findIndex(w => w.id === tv.d.focused_window) : 0
+                    tv.sel = tv.mode === "back" ? (current <= 0 ? n - 1 : current - 1) : (current + 1) % n
                     if (tv.pendingCommit) tv.commit()
                 } else {
                     tv.sel = Math.max(0, tv.wsList.indexOf(tv.d.active))

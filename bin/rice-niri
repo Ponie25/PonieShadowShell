@@ -252,9 +252,10 @@ def default_binds(f, term, files):
         ("Mod+Shift+R", 'hotkey-overlay-title="Record the screen (again: stop)"', run(b + "rice-hotcorner", "record", "region")),
         # windows
         ("Mod+Q", 'repeat=false hotkey-overlay-title="Close the window"', "close-window;"),
+        (ACTION_KEYS["minimize"], 'repeat=false hotkey-overlay-title="Minimize the window"', run(b + "rice-win", "minimize")),
         ("Mod+C", "repeat=false", "close-window;"),
         ("Mod+V", 'repeat=false hotkey-overlay-title="Clipboard"', run(b + "rice-clip", "toggle")),
-        ("Mod+Shift+V", 'hotkey-overlay-title="Float / tile the window"', "toggle-window-floating;"),
+        (ACTION_KEYS["float"], 'repeat=false hotkey-overlay-title="Float / tile the window"', run(b + "rice-wm", "niri-toggle-float")),
         ("Mod+Ctrl+V", "", "switch-focus-between-floating-and-tiling;"),
         ("Mod+F", 'hotkey-overlay-title="Maximize the column"', "maximize-column;"),
         ("Mod+Shift+F", 'hotkey-overlay-title="Fullscreen"', "fullscreen-window;"),
@@ -344,8 +345,8 @@ def default_binds(f, term, files):
 ACTION_KEYS = {
     "terminal": "Mod+Return", "launcher": "Mod+D", "launcher2": "Alt+Space", "settings": "Mod+U", "wallpaper": "Mod+W",
     "quick": "Mod+A", "cc": "Mod+N", "gamebar": "Mod+G", "dashboard": "Mod+Alt+D", "lock": "Mod+L", "close": "Mod+Q",
-    "float": "Mod+Shift+V", "clipboard": "Mod+V", "shot": "Print", "shotfull": "Shift+Print", "record": "Mod+Shift+R", "widgets": "Mod+Alt+W",
-    "taskview": "Mod+Tab", "switcher": "Alt+Tab", "keys": "Mod+Slash",
+    "float": "Alt+T", "clipboard": "Mod+V", "shot": "Print", "shotfull": "Shift+Print", "record": "Mod+Shift+R", "widgets": "Mod+Alt+W",
+    "taskview": "Mod+Tab", "switcher": "Alt+Tab", "keys": "Mod+Slash", "minimize": "Mod+H",
 }
 
 

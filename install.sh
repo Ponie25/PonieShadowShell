@@ -6,7 +6,7 @@ set -Euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RICE_VERSION="$(tr -d ' \r\n' <"$ROOT/VERSION" 2>/dev/null || true)"; RICE_VERSION="${RICE_VERSION#[vV]}"; RICE_VERSION="${RICE_VERSION:-2.02}"
-HAVE_VERSION="$(tr -d ' \r\n' 2>/dev/null <"$HOME/.config/rice/version" || true)"; HAVE_VERSION="${HAVE_VERSION#[vV]}"
+HAVE_VERSION="$(tr -d ' \r\n' <"$HOME/.config/rice/version" || true)" 2>/dev/null; HAVE_VERSION="${HAVE_VERSION#[vV]}"
 # shellcheck source=install/lib/ui.sh
 . "$ROOT/install/lib/ui.sh"
 # shellcheck source=install/lib/distro.sh
@@ -30,7 +30,7 @@ Usage: ./install.sh [options]
       --no-upgrade   Arch: do not update the whole system first (faster; new packages may then need an update later)
       --update       get the newest version and update apps, scripts and packages (keeps your configs)
       --use-saved-settings  take the settings saved in this copy (settings/) even where you changed yours
-      --wm=hyprland|niri|both   the window manager to set up (default: Hyprland; both: pick one at login)
+      --wm=hyprland|niri|both   the window manager to set up (fresh default: niri)
       --helper=yay|paru   Arch: the AUR helper to use (or build yay); default: the one you have, paru first
       --doctor       check cursor theme, AUR helper and session, print a report to paste and repair the cursor
       --aur          Arch: get yay and every AUR package (without it: only when the shell needs one)
@@ -118,7 +118,9 @@ PY
 # lists it. Before there was a list, the version the repo had before this update (git) tells if it was changed.
 SUMS="$HOME/.config/rice/installed.sums"
 # one line per file: appending on every update made this grow without end (and every check below slower)
-[ -f "$SUMS" ] && awk 'NF >= 2 { h = $1; sub(/^[^ ]+  */, ""); s[$0] = h } END { for (k in s) print s[k] "  " k }' "$SUMS" >"$SUMS.tmp" && mv "$SUMS.tmp" "$SUMS"
+if [ "$DRY_RUN" != 1 ] && [ -f "$SUMS" ]; then
+  awk 'NF >= 2 { h = $1; sub(/^[^ ]+  */, ""); s[$0] = h } END { for (k in s) print s[k] "  " k }' "$SUMS" >"$SUMS.tmp" && mv "$SUMS.tmp" "$SUMS"
+fi
 KEPTF="$HOME/.cache/rice/kept-edits"
 PREV_REV=""
 sum_of() { sha256sum 2>/dev/null | cut -c1-64; }
@@ -267,8 +269,8 @@ wm_guess() {
   fi
   local saved; saved="$(cat "$HOME/.config/rice/wm" 2>/dev/null)"
   case "$saved" in hyprland|niri|both) echo "$saved"; return ;; esac
-  if command -v niri >/dev/null 2>&1 && ! command -v Hyprland >/dev/null 2>&1; then echo niri; return; fi
-  echo hyprland
+  if command -v Hyprland >/dev/null 2>&1 && ! command -v niri >/dev/null 2>&1; then echo hyprland; return; fi
+  echo niri
 }
 has_hypr() { [ "$WM" = hyprland ] || [ "$WM" = both ]; }
 has_niri() { [ "$WM" = niri ] || [ "$WM" = both ]; }
@@ -631,7 +633,7 @@ step_packages() {
       info "NixOS installs packages from your system configuration, not from this script."
       note "Add this line to /etc/nixos/configuration.nix:"
       printf '\n        %simports = [ %s/nix/module.nix ];%s\n\n' "$CW" "$ROOT" "$C0"
-      note "or with flakes:  inputs.darkshadows-shell.url = \"github:shadowww-dev/DarkShadowShell\";"
+      note "or with flakes:  inputs.darkshadows-shell.url = \"github:Ponie25/PonieShadowShell/ponie-setup\";"
       note "then run:  sudo nixos-rebuild switch"
       note "Infinite Desktop (SUPER + ALT + mouse) also needs, next to the module import:  programs.shadows-shell.user = \"$USER\";"
       ;;
@@ -680,8 +682,9 @@ set_look() {
 }
 put_wallpapers() {
   local dir f n=0
-  dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Wallpapers"
-  [ "$dir" = "/Wallpapers" ] && dir="$HOME/Pictures/Wallpapers"
+  dir="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+  if [ -z "$dir" ] || [ "$dir" = "$HOME" ]; then dir="$HOME/Pictures"; fi
+  dir="$dir/Wallpapers"
   mkdir -p "$dir"
   # wallpapers we replaced: remove the old ones (only a file that is exactly the old picture, never yours)
   if [ -f "$ROOT/install/retired-wallpapers.txt" ]; then
@@ -695,20 +698,22 @@ put_wallpapers() {
     [ -f "$f" ] || continue
     [ -e "$dir/$(basename "$f")" ] || { cp "$f" "$dir/"; n=$((n + 1)); }
   done
-  # first start (or the wallpaper you had is gone): one of ours, picked at random (V5.06)
-  f="$(cat "$HOME/.cache/hyprquickpaper-current" 2>/dev/null)"
+  # Keep a valid selection. Otherwise start with the bundled Ponie wallpaper.
+  f="$(cat "$HOME/.cache/hyprquickpaper-current" 2>/dev/null || true)"
   if [ -z "$f" ] || [ ! -f "$f" ]; then
     mkdir -p "$HOME/.cache"
     local ours=() w
     for w in "$ROOT"/wallpapers/*; do [ -f "$dir/$(basename "$w")" ] && ours+=("$dir/$(basename "$w")"); done
-    if [ "${#ours[@]}" -gt 0 ]; then f="${ours[RANDOM % ${#ours[@]}]}"
+    if [ -f "$dir/sakura-night.jpg" ]; then f="$dir/sakura-night.jpg"
+    elif [ "${#ours[@]}" -gt 0 ]; then f="${ours[RANDOM % ${#ours[@]}]}"
     else f="$(find "$dir" -maxdepth 1 -type f \( -name '*.jpg' -o -name '*.png' \) | sort | head -n1)"; fi
-    [ -n "$f" ] && echo "$f" >"$HOME/.cache/hyprquickpaper-current"
-  fi
-  # in a running desktop with no wallpaper yet: put it on now, with its colors (at the next login rice-walls
-  # start does the same)
-  if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/.local/bin/rice-walls" ]; then
-    setsid -f "$HOME/.local/bin/rice-walls" start >/dev/null 2>&1 </dev/null
+    if [ -n "$f" ]; then
+      printf '%s\n' "$f" >"$HOME/.cache/hyprquickpaper-current"
+      if [ -z "$HAVE_VERSION" ]; then
+        mkdir -p "$HOME/.cache/rice"
+        : >"$HOME/.cache/rice/first-wallpaper-login"
+      fi
+    fi
   fi
   echo "$n new wallpapers in $dir"
 }
@@ -1120,6 +1125,9 @@ step_finish() {
       "$BIN/rice-sddm" install || warn "The login screen was not put in (Settings > Desktop > Idle & Lockscreen can do it later)"
     fi
   fi
+  if [ "$MODE" = install ] && [ -z "$HAVE_VERSION" ] && [ "${WANT[2]}${WANT[3]}${WANT[4]}" = 111 ] && have_settings; then
+    task "Settings > Profiles: create the default Ponie profile" "$BIN/rice-profile" seed Ponie "$ROOT/settings/rice" || return 1
+  fi
   # Settings > Security > Shell files: the files are watched from here on (after every install and update)
   if [ "$IN_HYPR" = 1 ] && [ "$DRY_RUN" != 1 ]; then
     task "Reloading Hyprland" t hyprctl reload
@@ -1194,54 +1202,32 @@ fi
 if [ "$MODE" = update ]; then
   title "Update"
   if [ "$PULLED" = 1 ]; then ok "Got the newest version"
-  elif [ -d "$ROOT/.git" ] && command -v git >/dev/null 2>&1; then
-    old="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo ?)"
-    export RICE_PREV_REV="${RICE_PREV_REV:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)}"
-    if [ "$DRY_RUN" = 1 ]; then info "would run: git pull"
-    elif ! { u="$(git -C "$ROOT" remote get-url origin 2>/dev/null)"
-             # the project's old name first (GitHub sends it on), then: only this project or a fork of it
-             case "$u" in *shadowww-dev/shadows-shell*) git -C "$ROOT" remote set-url origin https://github.com/shadowww-dev/DarkShadowShell.git ;; esac
-             update_remote_ok; }; then
-      fail "The update remote is not this project: $(git -C "$ROOT" remote get-url origin 2>/dev/null). Not updating."
+  elif [ "$DRY_RUN" = 1 ]; then info "Would update from $PONIE_REPO ($PONIE_BRANCH)"
+  elif [ -e "$ROOT/.git" ] && command -v git >/dev/null 2>&1; then
+    if ! { update_remote_ok origin || update_remote_ok ponie; } ||
+       [ "$(git -C "$ROOT" branch --show-current)" != "$PONIE_BRANCH" ]; then
+      fail "Use a checkout of $PONIE_REPO on branch $PONIE_BRANCH. Run rice-update in a terminal to migrate an old checkout."
       exit 1
-    elif ! update_precheck; then
-      exit 1
-    elif GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= -C "$ROOT" pull --ff-only >>"$LOG" 2>&1; then
-      new="$(git -C "$ROOT" rev-parse --short HEAD)"
-      if [ "$old" != "$new" ]; then
-        # new files from GitHub, maybe a new installer too (asked about before the pull): start the new one
-        exec "$ROOT/install.sh" --update --pulled "$@"
-      fi
-    else
-      # the pull did not go (files changed in the repo, or its history went another way). It used to carry on with
-      # the old files and say it was done, so the version never moved (Settings > Update Center looked like it
-      # updated and nothing changed). Now: what you changed is kept (a stash and a branch), and the repo is set to
-      # GitHub's newest version
-      info "git pull did not go through; keeping your changes aside and taking GitHub's version"
-      gq() { GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= -C "$ROOT" "$@" >>"$LOG" 2>&1; }
-      up="$(git -C "$ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo origin/main)"
-      if gq fetch origin; then
-        prev="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
-        target="$(git -C "$ROOT" rev-parse "$up" 2>/dev/null || true)"
-        # asked already before the pull, unless GitHub moved on since
-        [ "$target" = "${GUARD_CHECKED:-}" ] || update_guard "$prev" "$target" || exit 1
-        stamp="$(date +%Y%m%d-%H%M%S)"
-        gq branch "rice-before-update-$stamp" HEAD || true
-        # only reset when the stash really kept the changes (a failed stash + reset --hard would lose them)
-        if gq stash push -u -m "rice: your changes before the update of $stamp" && gq reset --hard "$up"; then
-          ok "Took the newest version (your old state: branch rice-before-update-$stamp, and git stash list)"
-          exec "$ROOT/install.sh" --update --pulled "$@"
-        fi
-      fi
-      if [ -n "${RICE_GUI:-}" ]; then
-        fail "Could not get the newest version from GitHub (offline?). Nothing was changed."
+    fi
+    old="$(git -C "$ROOT" rev-parse --verify HEAD)" || exit 1
+    update_precheck "$old" || exit 1
+    if [ "$old" != "$GUARD_CHECKED" ]; then
+      if ! git -C "$ROOT" merge-base --is-ancestor "$old" "$GUARD_CHECKED" ||
+         [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+        fail "Your checkout has local changes or commits. Keep them in a separate branch or checkout first, then retry."
         exit 1
       fi
-      warn "Could not get the newest version from GitHub (offline, or your changes could not be set aside). Continuing with the files you have."
+      # Merge only the commit just reviewed. The checked-out branch's upstream is irrelevant.
+      git -C "$ROOT" -c merge.autoStash=false merge --ff-only --no-overwrite-ignore "$GUARD_CHECKED" >>"$LOG" 2>&1 || {
+        fail "Could not fast-forward to the reviewed PonieShadowShell commit. Details: $LOG"
+        exit 1
+      }
+      export RICE_PREV_REV="$old" RICE_UPDATE_LOCK=1
+      exec "$ROOT/install.sh" --update --pulled "$@"
     fi
   else
-    # a ZIP from a GitHub release: no .git, so nothing to pull; it reinstalled the same old version again and again
-    warn "This folder is not a git copy (a ZIP download?), so it cannot get new versions. Run  rice-update  in a terminal: it turns it into one."
+    fail "This is not a Git checkout. Run rice-update in a terminal to download the PonieShadowShell Git branch."
+    exit 1
   fi
 fi
 
@@ -1250,7 +1236,7 @@ if [ "$MODE" = update ] && [ -d "$ROOT/.git" ] && command -v git >/dev/null 2>&1
   PREV_REV="$(git -C "$ROOT" rev-parse -q --verify "v${HAVE_VERSION:-0}^{commit}" 2>/dev/null || true)"
   [ -n "$PREV_REV" ] || PREV_REV="${RICE_PREV_REV:-}"
 fi
-rm -f "$KEPTF"
+[ "$DRY_RUN" = 1 ] || rm -f "$KEPTF"
 
 if [ "$MODE" = update ]; then
   if ver_newer "$RICE_VERSION" "${HAVE_VERSION:-2.01}"; then
@@ -1281,10 +1267,11 @@ menu_select "What would you like to do?" \
 case "$MENU_CHOICE" in 1) exec "$ROOT/install.sh" --update "$@" ;; 3) do_restore ;; 4) exit 0 ;; esac
 WANT=(1 1 1 1 1)
 [ "$SKIP_PKGS" = 1 ] && WANT[0]=0
-TAKE_SETTINGS=1     # a fresh install takes the saved settings (yours are backed up)
+# Take bundled defaults on first install; a reinstall keeps the user's changes.
+[ -z "$HAVE_VERSION" ] && TAKE_SETTINGS=1
 fi
 [ "$TAKE_SETTINGS_ARG" = 1 ] && TAKE_SETTINGS=1
-# Hyprland by default (what runs now, or what was set up before, is kept); --wm=niri or --wm=both for others
+# Keep an existing compositor choice. A clean machine defaults to niri.
 WM="${WM_ARG:-$(wm_guess)}"
 wm_packages
 if [ "$MENU_CHOICE" = 2 ]; then
@@ -1328,9 +1315,9 @@ if [ "$DRY_RUN" = 1 ]; then
   printf '  %s%sDry run finished.%s Nothing was changed.\n' "$CB" "$CW" "$C0"
 else
   if [ "$MODE" = update ] && ver_newer "$RICE_VERSION" "${HAVE_VERSION:-2.01}"; then
-    printf '  %s%sDarkShadow'"'"'s Shell updated to V%s%s  (was V%s)\n' "$CB" "$CW" "$RICE_VERSION" "$C0" "${HAVE_VERSION:-2.01}"
-  elif [ "$MODE" = update ]; then printf '  %s%sDarkShadow'"'"'s Shell V%s%s  newest version, refreshed\n' "$CB" "$CW" "$RICE_VERSION" "$C0"
-  else printf '  %s%sDarkShadow'"'"'s Shell V%s is installed.%s\n' "$CB" "$CW" "$RICE_VERSION" "$C0"; fi
+    printf '  %s%sPonieShadowShell updated to V%s%s  (was V%s)\n' "$CB" "$CW" "$RICE_VERSION" "$C0" "${HAVE_VERSION:-2.01}"
+  elif [ "$MODE" = update ]; then printf '  %s%sPonieShadowShell V%s%s  newest version, refreshed\n' "$CB" "$CW" "$RICE_VERSION" "$C0"
+  else printf '  %s%sPonieShadowShell V%s is installed.%s\n' "$CB" "$CW" "$RICE_VERSION" "$C0"; fi
 fi
 hr
 if [ -n "$miss" ]; then warn "Still missing: $miss"; else ok "All needed programs are installed"; fi
@@ -1342,7 +1329,7 @@ fi
 if [ -f "$HOME/.cache/rice/gpu-env-fixed" ] && [ "$DRY_RUN" != 1 ]; then
   warn "Log out and back in once: videos in Brave, Chrome and Discord (and GIFs) play again after that."
   note "An older version set NVIDIA video variables that broke them; they are gone now."
-  command -v notify-send >/dev/null 2>&1 && notify-send -a "DarkShadow's Shell" "Log out and back in once" "Videos and GIFs in Brave, Chrome and Discord play again after that."
+  command -v notify-send >/dev/null 2>&1 && notify-send -a "PonieShadowShell" "Log out and back in once" "Videos and GIFs in Brave, Chrome and Discord play again after that."
   rm -f "$HOME/.cache/rice/gpu-env-fixed"
 fi
 old_hypr="$(hypr_too_old)"

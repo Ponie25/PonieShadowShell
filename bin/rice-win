@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
 """rice-win: minimizing windows and stacking them (tabs), for the keys and the shell.
 
-  rice-win minimize            the window you are in goes away (Hyprland: to the hidden workspace "minimized")
+  rice-win minimize            move the focused window to the workspace for minimized windows
   rice-win restore [ADDRESS]   the last one you minimized (or that one) comes back to the workspace you are on
   rice-win restore-all         all of them come back
   rice-win list                JSON: the minimized windows, newest first [{address, title, class}]
+  rice-win focus ID            activate a niri window, restoring it first if it was minimized
+  rice-win dock ID...          handle a niri dock click for the app's windows
   rice-win stack               the window you are in starts a stack (tabs) or leaves it (Hyprland: a group)
   rice-win stack-next | stack-prev   the next / previous window of the stack
   rice-win join left|right|up|down   put the window into the stack next to it (makes one when there is none)
   rice-win unjoin              take the window out of its stack
 
-niri has no minimizing; there the stack keys put the window into the column next to it (consume / expel) and
-switch the column to tabs.
+niri uses a named workspace for minimizing. Its stack keys put the window into the column next to it
+(consume / expel) and switch the column to tabs.
 """
+import fcntl
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 
 HOME = os.path.expanduser("~")
 STACK = HOME + "/.cache/rice/minimized.json"
 SPECIAL = "special:minimized"
+NIRI_MINIMIZED = "ShadowShell Minimized"
 
 
 def niri():
@@ -86,9 +91,6 @@ def still_minimized():
 
 
 def minimize():
-    if niri():
-        notify("niri has no minimizing", "Move the window to another workspace instead (Super + Shift + a number)")
-        return
     w = hj("activewindow") or {}
     a = addr(w.get("address"))
     if not a:
@@ -121,11 +123,107 @@ def niri_act(*act):
     sh(["niri", "msg", "action", *act])
 
 
-def notify(t, b):
+def niri_request(request):
     try:
-        subprocess.Popen(["notify-send", "-a", "DarkShadow's Shell", t, b], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        pass
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(2)
+            client.connect(os.environ["NIRI_SOCKET"])
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as response:
+                return json.loads(response.readline()).get("Ok")
+    except (OSError, ValueError):
+        return None
+
+
+def niri_list(name):
+    return (niri_request(name) or {}).get(name)
+
+
+def niri_action(action, **args):
+    return niri_request({"Action": {action: args}}) == "Handled"
+
+
+def niri_move(window, workspace):
+    return niri_action("MoveWindowToWorkspace", window_id=window["id"], reference={"Id": workspace["id"]}, focus=False)
+
+
+def niri_recent(window):
+    timestamp = window.get("focus_timestamp") or {}
+    return (timestamp.get("secs", 0), timestamp.get("nanos", 0), window["id"])
+
+
+def niri_window_command(cmd, args):
+    with open(os.environ["NIRI_SOCKET"] + ".rice-win.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        workspaces, windows = niri_list("Workspaces"), niri_list("Windows")
+        if workspaces is None or windows is None:
+            return False
+        parked = next((ws for ws in workspaces if ws["name"] == NIRI_MINIMIZED), None)
+        minimized = sorted((w for w in windows if parked and w["workspace_id"] == parked["id"]),
+                           key=niri_recent, reverse=True)
+        if cmd == "list":
+            print(json.dumps([{"address": str(w["id"]), "title": w["title"] or "", "class": w["app_id"] or ""}
+                              for w in minimized]))
+            return True
+
+        current = next((ws for ws in workspaces if ws["is_focused"]), None)
+        if not current:
+            return False
+        focused = next((w for w in windows if w["id"] == current["active_window_id"]), None)
+
+        def clear_empty(workspace):
+            remaining = niri_list("Windows")
+            if remaining is not None and not any(w["workspace_id"] == workspace["id"] for w in remaining):
+                niri_action("UnsetWorkspaceName", reference={"Id": workspace["id"]})
+
+        def minimize_window(window):
+            if parked:
+                return window not in minimized and niri_move(window, parked)
+            # Name the empty workspace already at the bottom, keeping existing workspace numbers in place.
+            empty = max((ws for ws in workspaces if ws["output"] == current["output"]), key=lambda ws: ws["idx"])
+            if (empty["name"] is not None or empty["is_active"]
+                    or any(w["workspace_id"] == empty["id"] for w in windows)):
+                return False
+            if not niri_action("SetWorkspaceName", name=NIRI_MINIMIZED, workspace={"Id": empty["id"]}):
+                return False
+            moved = niri_move(window, empty)
+            if not moved:
+                clear_empty(empty)
+            return moved
+
+        if cmd == "minimize":
+            return bool(focused) and minimize_window(focused)
+        if cmd == "dock":
+            ids = set(args)
+            candidates = [w for w in windows if str(w["id"]) in ids]
+            if focused in candidates and focused not in minimized:
+                return minimize_window(focused)
+            if not candidates:
+                return False
+            minimized_ids = {w["id"] for w in minimized}
+            targets = [max(candidates, key=lambda w: (w["id"] in minimized_ids, niri_recent(w)))]
+        elif cmd == "focus":
+            targets = [w for w in windows if args and str(w["id"]) == args[0]]
+        elif cmd == "restore-all":
+            targets = minimized
+        else:
+            targets = [w for w in minimized if str(w["id"]) == args[0]] if args else minimized[:1]
+        if not targets:
+            return False
+
+        destination = current
+        if parked and current["id"] == parked["id"]:
+            destination = min((ws for ws in workspaces if ws["id"] != parked["id"]),
+                              key=lambda ws: (ws["output"] != current["output"], abs(ws["idx"] - current["idx"])),
+                              default=None)
+        activated = []
+        for window in targets:
+            if window in minimized and (not destination or not niri_move(window, destination)):
+                continue
+            activated.append(window)
+        if parked and any(w in minimized for w in activated):
+            clear_empty(parked)
+        return bool(activated) and niri_action("FocusWindow", id=activated[0]["id"])
 
 
 DIRS = {"left": "l", "right": "r", "up": "u", "down": "d"}
@@ -134,6 +232,11 @@ DIRS = {"left": "l", "right": "r", "up": "u", "down": "d"}
 def main(a):
     cmd = a[1] if len(a) > 1 else ""
     arg = a[2] if len(a) > 2 else ""
+    if niri() and cmd in ("minimize", "restore", "restore-all", "list", "focus", "dock"):
+        try:
+            sys.exit(0 if niri_window_command(cmd, a[2:]) else 1)
+        except OSError:
+            sys.exit(1)
     if cmd == "minimize":
         minimize()
     elif cmd == "restore":
@@ -141,7 +244,7 @@ def main(a):
     elif cmd == "restore-all":
         restore("all")
     elif cmd == "list":
-        print(json.dumps([] if niri() else still_minimized()))
+        print(json.dumps(still_minimized()))
     elif cmd == "stack":
         if niri():
             niri_act("toggle-column-tabbed-display")

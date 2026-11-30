@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rice-update: updates for DarkShadow's Shell.
+"""rice-update: updates for PonieShadowShell.
 
   rice-update               install the newest version (runs ./install.sh --update in the repo)
   rice-update check [--json] [--offline]
@@ -30,12 +30,17 @@ STATE = CACHE + "/update.json"
 NOTIFIED = CACHE + "/update-notified"
 LIVE_LOG = CACHE + "/update-live.log"
 LIVE = CACHE + "/update-live.json"
-RAW = "https://raw.githubusercontent.com/shadowww-dev/DarkShadowShell/main/VERSION"
+PROJECT = "Ponie25/PonieShadowShell"
+BRANCH = "ponie-setup"
+NEW_URL = f"https://github.com/{PROJECT}.git"
+UPDATE_REF = f"refs/remotes/ponie-release/{BRANCH}"
+RAW = f"https://raw.githubusercontent.com/{PROJECT}/{BRANCH}/VERSION"
+CLONE = f"git clone --branch {BRANCH} {NEW_URL} ~/PonieShadowShell"
 FIRST_WAIT = 45            # seconds after login
 UPDATE_CFG = DIR + "/update.json"
 DEFAULTS = {"watch": True, "every_minutes": 1440}   # one ask a day: enough for updates, a smaller trail at GitHub
 TICK = 30                  # a check from the About tab of the dashboard is noticed within this many seconds
-APP = "DarkShadow's Shell"
+APP = "PonieShadowShell"
 ICON = HOME + "/.local/share/rice/icon.png"
 
 
@@ -66,41 +71,36 @@ def repo():
             return r
     except OSError:
         pass
-    r = HOME + "/shadows-shell"
-    return r if os.path.exists(r + "/install.sh") else None
+    for name in ("PonieShadowShell", "shadows-shell"):
+        r = os.path.join(HOME, name)
+        if os.path.isfile(r + "/install.sh"):
+            return r
+    return None
 
 
-ZIP_MSG = ("This copy of the shell was downloaded as a ZIP (from a GitHub release), not with git, so it cannot get new "
-           "versions. Run rice-update in a terminal: it turns it into a git copy and updates.")
+MIGRATE_MSG = ("This is not a PonieShadowShell Git checkout on the ponie-setup branch. "
+               "Run rice-update in a terminal to switch to a separate PonieShadowShell checkout.")
 
 
-def is_zip(r):
-    """a copy without .git (the ZIP of a GitHub release): nothing to pull from, it reinstalled the same old version"""
-    return bool(r) and not os.path.isdir(r + "/.git")
+def is_git(r):
+    return bool(r) and os.path.exists(os.path.join(r, ".git"))
 
 
-def make_git(r):
-    """clone the project next to the ZIP copy and put the clone in its place (the ZIP copy is kept, renamed)"""
-    if not shutil.which("git"):
-        print("git is not installed. Install it (sudo pacman -S git, sudo apt install git ...) and run rice-update again.")
+def make_git():
+    """Leave the old installation source in place and download the Ponie branch separately."""
+    target = os.path.join(HOME, "PonieShadowShell")
+    if os.path.lexists(target):
+        if release_checkout(target) and os.path.isfile(target + "/install.sh"):
+            return target
+        print(f"{target} already exists. Move it aside before downloading the Ponie branch.")
         return None
-    target = HOME + "/shadows-shell"
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    tmp = target + ".new-" + stamp
-    print("Downloading the project with git ...")
-    c = subprocess.call(["git", "-c", "credential.helper=", "clone", "--quiet", NEW_URL, tmp],
-                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
-    if c != 0 or not os.path.exists(tmp + "/install.sh"):
-        shutil.rmtree(tmp, ignore_errors=True)
-        print("git clone did not work (offline?). Nothing was changed.")
+    if git(HOME, "ls-remote", "--get-url", NEW_URL).stdout.strip() != NEW_URL:
+        print("A Git URL rewrite changes the PonieShadowShell update address.")
         return None
-    if os.path.exists(target):
-        os.rename(target, target + ".zip-" + stamp)
-        print("Your old copy is kept as " + target + ".zip-" + stamp)
-    os.rename(tmp, target)
-    os.makedirs(DIR, exist_ok=True)
-    open(DIR + "/repo", "w").write(target + "\n")
-    print("Done: " + target + " is a git copy now, so updates work from here on.")
+    c = git(HOME, "clone", "--branch", BRANCH, "--single-branch", NEW_URL, target, timeout=600)
+    if c.returncode != 0 or not os.path.isfile(target + "/install.sh"):
+        print(c.stderr.strip() or "The PonieShadowShell checkout has no installer.")
+        return None
     return target
 
 
@@ -129,35 +129,24 @@ def git(r, *a, timeout=25):
     # never a login window: no prompt, and no credential helper (a helper like Git Credential Manager opened a GitHub
     # sign-in window during updates; the shell is public, reading it needs no login)
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", SSH_ASKPASS="true", GCM_INTERACTIVE="never")
-    return subprocess.run(["git", "-c", "credential.helper=", "-C", r] + list(a), capture_output=True, text=True,
+    return subprocess.run(["git", "-c", "credential.helper=", "-c", "http.followRedirects=false", "-C", r]
+                          + list(a), capture_output=True, text=True,
                           timeout=timeout, env=env)
 
 
-NEW_URL = "https://github.com/shadowww-dev/DarkShadowShell.git"
+REPO_ORIGIN = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                         + re.escape(PROJECT) + r"(?:\.git)?/?")
 
 
-# the installer's rule (install/lib/secure.sh update_remote_ok): an update may only come from this project, or a
-# fork of it, never from an address edited into the repo
-REPO_ORIGIN = re.compile(r"^(https://|git@|ssh://(git@)?)(www\.)?github\.com[:/][^/]+/DarkShadowShell(\.git)?/?$")
-
-
-def origin_ok(r):
-    try:
-        u = git(r, "remote", "get-url", "origin", timeout=5).stdout.strip()
-    except Exception:
+def release_checkout(r):
+    if not is_git(r) or not shutil.which("git"):
         return False
-    return bool(REPO_ORIGIN.search(u))
-
-
-def fix_remote(r):
-    """the project moved (shadows-shell -> DarkShadowShell): an old address goes to the new one, before GitHub's
-    redirect is the thing that asks for a login"""
     try:
-        u = git(r, "remote", "get-url", "origin", timeout=5).stdout.strip()
-        if "shadowww-dev/shadows-shell" in u:
-            git(r, "remote", "set-url", "origin", NEW_URL, timeout=5)
-    except Exception:
-        pass
+        return (git(r, "branch", "--show-current", timeout=5).stdout.strip() == BRANCH
+                and any(REPO_ORIGIN.fullmatch(git(r, "remote", "get-url", name, timeout=5).stdout.strip())
+                        for name in ("origin", "ponie")))
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def news(text, version):
@@ -181,33 +170,24 @@ def latest(offline=False):
     r = repo()
     found, err = [], ""
     latest.ahead, latest.sha, latest.log = 0, "", ""
-    if r and os.path.isdir(r + "/.git") and shutil.which("git"):
+    if release_checkout(r):
         try:
             if not offline:
-                fix_remote(r)
-            if not offline and origin_ok(r):
-                f = git(r, "fetch", "--quiet")
-                if f.returncode != 0:
-                    err = (f.stderr.strip().splitlines() or ["git fetch failed"])[-1]
-            elif not offline:
-                err = "the update remote is not this project"
-            refs = []
-            u = git(r, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", timeout=5)
-            if u.returncode == 0 and u.stdout.strip():
-                refs.append(u.stdout.strip())
-            refs += ["origin/main", "origin/master"]
-            for ref in refs:
-                s = git(r, "show", ref + ":VERSION", timeout=5)
-                if s.returncode == 0 and clean(s.stdout):
-                    found.append(clean(s.stdout))
-                    a = git(r, "rev-list", "--count", "HEAD.." + ref, timeout=5)
-                    latest.ahead = int(a.stdout.strip() or 0) if a.returncode == 0 else 0
-                    h = git(r, "rev-parse", "--short", ref, timeout=5)
-                    latest.sha = h.stdout.strip() if h.returncode == 0 else ""
-                    cl = git(r, "show", ref + ":CHANGELOG.md", timeout=5)
-                    latest.log = cl.stdout if cl.returncode == 0 else ""
-                    break
-        except Exception as e:
+                if git(r, "ls-remote", "--get-url", NEW_URL).stdout.strip() != NEW_URL:
+                    raise ValueError("A Git URL rewrite changes the PonieShadowShell update address.")
+                fetched = git(r, "fetch", "--no-tags", NEW_URL, f"+refs/heads/{BRANCH}:{UPDATE_REF}")
+                if fetched.returncode:
+                    raise ValueError(fetched.stderr.strip() or "Could not fetch PonieShadowShell.")
+            target = git(r, "rev-parse", "--verify", UPDATE_REF + "^{commit}").stdout.strip()
+            if target:
+                version = clean(git(r, "show", target + ":VERSION").stdout)
+                if version:
+                    found.append(version)
+                    count = git(r, "rev-list", "--count", "HEAD.." + target)
+                    latest.ahead = int(count.stdout.strip() or 0)
+                    latest.sha = target[:7]
+                    latest.log = git(r, "show", target + ":CHANGELOG.md").stdout
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
             err = str(e)
     if not found and not offline and shutil.which("curl"):
         try:
@@ -217,7 +197,7 @@ def latest(offline=False):
                 err = ""
         except Exception as e:
             err = err or str(e)
-    if r:
+    if release_checkout(r):
         try:
             found.append(clean(open(r + "/VERSION").read()))   # pulled but not installed yet
         except OSError:
@@ -239,10 +219,10 @@ def check(offline=False):
     out = {"installed": have, "latest": new or have, "update": newer or ahead > 0,
            "changes": ahead, "commit": getattr(latest, "sha", ""),
            "news": news(getattr(latest, "log", ""), new or have)[:4],
-           "checked": int(time.time()), "error": err if not new else ""}
-    if is_zip(repo()):
+           "checked": int(time.time()), "error": err}
+    if not release_checkout(repo()):
         out["update"] = True
-        out["error"] = ZIP_MSG
+        out["error"] = MIGRATE_MSG
     os.makedirs(CACHE, exist_ok=True)
     try:
         json.dump(out, open(STATE, "w"))
@@ -273,26 +253,6 @@ def terminal_update():
         cmd = [HOME + "/.local/bin/rice-term", "-e", HOME + "/.local/bin/rice-update"]
     subprocess.Popen(cmd, start_new_session=True, env=env,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def installer_changes(r):
-    """does the newest version change the installer (install.sh, install/lib)? Then the update must be asked about in a
-    terminal. Checked here, before the installer runs: an installer from before V4.56 got this wrong from Settings and
-    opened terminals without end"""
-    q = dict(cwd=r, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
-    try:
-        fix_remote(r)
-        if not origin_ok(r):
-            return False
-        if subprocess.call(["git", "-c", "credential.helper=", "fetch", "--quiet", "origin"], timeout=60, **q) != 0:
-            return False
-        up = subprocess.run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd=r,
-                            capture_output=True, text=True).stdout.strip() or "origin/main"
-        return subprocess.call(["git", "diff", "--quiet", "HEAD", up, "--", "install.sh", "install/lib",
-                                "install/patches", "bin"], timeout=30, **q) == 1
-    except Exception:
-        return False
 
 
 def open_center():
@@ -343,13 +303,8 @@ def gui(args):
         print("already updating")
         return 0
     r = repo()
-    if not r:
-        open(LIVE_LOG, "w").write("    \u2718 Could not find your copy of the repo (~/shadows-shell). Clone it again:\n"
-                                  "      git clone https://github.com/shadowww-dev/DarkShadowShell ~/shadows-shell\n")
-        put_live(state="failed", code=1, started=int(time.time()), ended=int(time.time()), pid=0)
-        return 1
-    if is_zip(r):
-        open(LIVE_LOG, "w").write("    \u2718 " + ZIP_MSG + "\n")
+    if not release_checkout(r):
+        open(LIVE_LOG, "w").write(f"    \u2718 {MIGRATE_MSG}\n      {CLONE}\n")
         put_live(state="failed", code=1, started=int(time.time()), ended=int(time.time()), pid=0)
         terminal_update()
         return 1
@@ -360,12 +315,6 @@ def gui(args):
         os._exit(0)
     log = open(LIVE_LOG, "w", buffering=1)
     t0 = int(time.time())
-    if installer_changes(r):
-        log.write("    \u2139 This update changes the installer, so it is asked about in a terminal: one opened now.\n"
-                  "      Answer y there (it may ask for your password). Nothing was changed yet.\n")
-        put_live(state="failed", code=1, started=t0, ended=int(time.time()), pid=0, was=installed())
-        terminal_update()
-        os._exit(0)
     put_live(state="running", code=-1, started=t0, ended=0, pid=os.getpid(), was=installed())
     env = dict(os.environ, RICE_GUI="1", RICE_UPDATE_LOCK="1", NO_COLOR="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     env.pop("SUDO_ASKPASS", None)
@@ -481,23 +430,18 @@ def watch():
 
 def run(args):
     r = repo()
-    if not r:
-        print("Could not find your copy of the repo. Clone it again:")
-        print("  git clone https://github.com/shadowww-dev/DarkShadowShell ~/shadows-shell")
-        input("Press Enter to close")
-        sys.exit(1)
-    if is_zip(r):
-        print(ZIP_MSG.replace(" Run rice-update in a terminal: it turns", " This turns"))
+    if not release_checkout(r):
+        print(MIGRATE_MSG)
         try:
-            a = input("Make it a git copy now? [Y/n] ").strip().lower()
-        except EOFError:
-            a = "y"
-        r = make_git(r) if a in ("", "y", "yes") else None
+            consent = input(f"Download or use ~/PonieShadowShell and run its installer? [y/N] ")
+            if consent.strip().lower() not in ("y", "yes"):
+                sys.exit(1)
+            r = make_git()
+        except (EOFError, OSError, subprocess.SubprocessError) as e:
+            print(e, file=sys.stderr)
+            sys.exit(1)
         if not r:
-            try:
-                input("Press Enter to close")
-            except EOFError:
-                pass
+            print("  " + CLONE)
             sys.exit(1)
     os.chdir(r)
     env = dict(os.environ)

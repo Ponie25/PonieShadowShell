@@ -104,7 +104,7 @@ Singleton {
     }
     function wsOn(out) {
         const o = out || focusedOutput
-        return nWs.filter(w => w.output === o).sort((a, b) => a.idx - b.idx)
+        return nWs.filter(w => w.output === o && w.name !== "ShadowShell Minimized").sort((a, b) => a.idx - b.idx)
     }
 
     // ---------- what the shell asks (the same on both) ----------
@@ -121,7 +121,7 @@ Singleton {
     function occupied(n) {
         if (niri) {
             const w = wm.nWs.find(x => x.idx === n && x.output === wm.focusedOutput)
-            return !!(w && wm.occupiedMap[w.id])
+            return !!(w && w.name !== "ShadowShell Minimized" && wm.occupiedMap[w.id])
         }
         const l = Hyprland.workspaces.values
         for (let i = 0; i < l.length; i++) if (l[i].id === n && l[i].toplevels && l[i].toplevels.values.length > 0) return true

@@ -27,10 +27,10 @@ DEFAULTS = {
     "minimize": "SUPER + H", "restore": "SUPER + SHIFT + H", "stack": "SUPER + T", "stack_next": "SUPER + CTRL + right", "stack_prev": "SUPER + CTRL + left", "join_left": "SUPER + CTRL + SHIFT + left", "join_right": "SUPER + CTRL + SHIFT + right",
 }
 # niri: the same actions, its keys (the launcher is SUPER + D there; Infinite Desktop is Hyprland only)
-NIRI_DEFAULTS = dict(DEFAULTS, launcher="SUPER + D")
+NIRI_DEFAULTS = dict(DEFAULTS, launcher="SUPER + D", float="ALT + T")
 NIRI_DEFAULTS.pop("infinite")
-# niri: no minimizing; stacking is niri's own (Mod+T tabs, Mod+[ ] consume / expel)
-for _k in ("minimize", "restore", "stack", "stack_next", "stack_prev", "join_left", "join_right"):
+# niri restores minimized windows through the switcher and dock, and has its own stacking (Mod+T, Mod+[ ]).
+for _k in ("restore", "stack", "stack_next", "stack_prev", "join_left", "join_right"):
     NIRI_DEFAULTS.pop(_k, None)
 # (the Task view and the switcher are the shell's on niri too: SUPER + Tab, ALT + Tab)
 MODS = [(64, "SUPER"), (4, "CTRL"), (8, "ALT"), (1, "SHIFT")]
@@ -85,7 +85,8 @@ SHEET_HYPR = [
 SHEET_NIRI = [
     ("Apps and menus", "apps", [[("Super + D" if k[2] == "launcher" else k[0]), k[1], k[2]] for k in APPS]),
     ("Windows", "select_window", [
-        ["Super + Q", "Close the window", "close"], ["Super + Shift + V", "Float / tile the window", "float"],
+        ["Super + Q", "Close the window", "close"], ["Alt + T", "Float / tile the window", "float"],
+        ["Super + H", "Minimize the window", "minimize"],
         ["Super + F", "Make the column as wide as the screen", ""], ["Super + Shift + F", "Fullscreen", ""],
         ["Super + T", "Windows of a column as tabs", ""], ["Super + R", "Next column width", ""],
         ["Super + Minus / Equal", "Column narrower / wider", ""], ["Super + Arrows", "Focus the window next to it", ""],

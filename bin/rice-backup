@@ -71,11 +71,19 @@ def locked(path):
         yield
 
 
-def save(folder, quiet=False, prefix="darkshadow-setup"):
+def save(folder, quiet=False, prefix="darkshadow-setup", profile_defaults=None):
     folder = os.path.abspath(os.path.expanduser(folder or DEFAULT_DIR))
     os.makedirs(folder, mode=0o700, exist_ok=True)
     stem = prefix + "-" + time.strftime("%Y-%m-%d-%H%M%S")
-    files = what()
+    if profile_defaults is None:
+        files = what()
+    else:
+        rice = os.path.join(HOME, ".config/rice")
+        files = [("home/.config/rice/" + name, os.path.join(rice, name))
+                 for name in sorted(os.listdir(profile_defaults))
+                 if os.path.isfile(os.path.join(profile_defaults, name))
+                 and os.path.isfile(os.path.join(rice, name))
+                 and not os.path.islink(os.path.join(rice, name))]
     wall = wallpaper()
     try:
         ver = open(HOME + "/.config/rice/version").read().strip()
@@ -189,9 +197,19 @@ def safe_members(t):
     return good
 
 
+def wallpaper_directory():
+    try:
+        pictures = subprocess.check_output(["xdg-user-dir", "PICTURES"], text=True, timeout=3).strip()
+    except (OSError, subprocess.SubprocessError):
+        pictures = ""
+    if not os.path.isabs(pictures) or pictures == HOME:
+        pictures = os.path.join(HOME, "Pictures")
+    return os.path.join(pictures, "Wallpapers")
+
+
 def restore_path(name):
     if name.startswith("wallpaper/"):
-        root = os.path.join(HOME, "Pictures/Wallpapers")
+        root = wallpaper_directory()
         dest = os.path.join(root, os.path.basename(name))
     else:
         dest = os.path.join(HOME, name[len("home/"):])
@@ -214,8 +232,10 @@ def apply_restored(wall):
             managed = json.load(saved).get("manage") is not False
     except (OSError, ValueError, AttributeError):
         managed = True
-    if managed and wall and os.path.isfile(HOME + "/Pictures/Wallpapers/" + wall):
-        cmds.append([BIN + "rice-walls", "set", HOME + "/Pictures/Wallpapers/" + wall])
+    if managed and wall:
+        picture = os.path.join(wallpaper_directory(), wall)
+        if os.path.isfile(picture):
+            cmds.append([BIN + "rice-walls", "set", picture])
     if os.access(BIN + "rice-wm", os.X_OK):
         cmds.append([BIN + "rice-wm", "reload"])
     else:

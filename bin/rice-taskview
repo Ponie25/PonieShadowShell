@@ -21,6 +21,7 @@ HOME = os.path.expanduser("~")
 CACHE = HOME + "/.cache/rice"
 CONF = HOME + "/.config/rice/taskview.json"
 DEF = {"live": True, "count": 10, "super": False, "empty": True}
+NIRI_MINIMIZED = "ShadowShell Minimized"
 
 
 def niri():
@@ -132,14 +133,19 @@ def data_niri():
     o = outs.get(out, {}) if isinstance(outs, dict) else {}
     lg = o.get("logical") or {}
     lw, lh = lg.get("width", 1920), lg.get("height", 1080)
-    mine = sorted([w for w in wss if w.get("output") == out], key=lambda w: w.get("idx", 0))
+    parked = next((w["id"] for w in wss if w.get("name") == NIRI_MINIMIZED), None)
+    mine = [w for w in wss if w.get("output") == out and w["id"] != parked]
     idx = {w["id"]: w.get("idx", 0) for w in mine}
     wins = []
     by_ws = {}
     for c in js(["niri", "msg", "-j", "windows"]) or []:
-        if c.get("workspace_id") not in idx:
-            continue
-        by_ws.setdefault(c["workspace_id"], []).append(c)
+        wid = c.get("workspace_id")
+        if parked is not None and wid == parked:
+            # Keep the window in Alt+Tab and title search, outside the workspace previews.
+            wins.append({"id": c["id"], "ws": 0, "cls": c.get("app_id") or "", "title": c.get("title") or "",
+                         "order": ordkey(c)})
+        elif wid in idx:
+            by_ws.setdefault(wid, []).append(c)
     for wid, lst in by_ws.items():
         # the scrolling layout: columns side by side; each column's windows stacked. Squeezed to fit the card
         cols = {}
@@ -166,8 +172,9 @@ def data_niri():
     wins.sort(key=lambda w: w["order"])
     for i, w in enumerate(wins):
         w["order"] = i
-    used = sorted({w["ws"] for w in wins})
-    return {"wm": "niri", "w": lw, "h": lh, "active": foc.get("idx", 1), "used": used, "wins": wins}
+    used = sorted({w["ws"] for w in wins if w["ws"] > 0})
+    return {"wm": "niri", "w": lw, "h": lh, "active": foc.get("idx", 1), "focused_window": foc.get("active_window_id"),
+            "used": used, "wins": wins}
 
 
 def main(a):
@@ -186,7 +193,7 @@ def main(a):
         print(json.dumps(d))
     elif cmd == "focus" and len(a) > 2:
         if niri():
-            run(["niri", "msg", "action", "focus-window", "--id", a[2]])
+            run([HOME + "/.local/bin/rice-win", "focus", a[2]])
         else:
             w = addr(a[2])
             if w:

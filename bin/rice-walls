@@ -659,6 +659,16 @@ def cmd_start(login=False):
         if c["slideshow"].get("on"):
             spawn_daemon()
         return
+    # The installer records its wallpaper for the first login. Keep it for that session
+    # without changing the user's shuffle preference for later logins.
+    if login:
+        try:
+            os.unlink(CACHE + "/first-wallpaper-login")
+        except FileNotFoundError:
+            pass
+        else:
+            open(RUN + "/rice-walls-login", "a").close()
+            login = False
     if not (login and login_random(c)):
         ensure_wallpaper()
     v = live_now()

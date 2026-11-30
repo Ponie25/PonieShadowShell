@@ -182,6 +182,23 @@ Scope {
     property Item panelItem: null
 
     function tid(t) { return Icons.appKey(t.appId, t.title) }
+    function clickApp(app) {
+        if (!app.tl) {
+            if (app.entry) app.entry.execute()
+            else runKey(app.key)
+            return
+        }
+        if (Wm.niri) {
+            const key = DockLayout.windowKey(app.tl.appId, app.tl.title)
+            const ids = Object.values(Wm.nWin).filter(w => DockLayout.windowKey(w.app_id, w.title) === key)
+                .map(w => String(w.id))
+            if (ids.length) {
+                Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/rice-win", "dock"].concat(ids))
+                return
+            }
+        }
+        app.tl.activate()
+    }
     readonly property var items: DockLayout.apps(config.apps || [], DesktopEntries.applications.values,
         ToplevelManager.toplevels.values, id => DesktopEntries.heuristicLookup(id))
     readonly property var appMap: {
@@ -282,9 +299,7 @@ Scope {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: function(m) {
                     if (m.button === Qt.RightButton) { const p = mapToItem(null, m.x, m.y); edit.menuAt(appData, p.x, p.y, dockWin); return }
-                    if (appData.tl) appData.tl.activate()
-                    else if (appData.entry) appData.entry.execute()
-                    else dock.runKey(appData.key)
+                    dock.clickApp(appData)
                 }
             }
         }

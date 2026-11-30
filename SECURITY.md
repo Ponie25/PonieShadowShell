@@ -18,7 +18,7 @@ public issue for something that runs code or exposes data.
   to allow a new download.
 - **Archives cannot write outside their folder.** `extract_verified` refuses absolute paths, `../` and links
   pointing out of the destination.
-- **Updates only come from this project.** The origin must be `github.com/<owner>/DarkShadowShell`.
+- **Updates only come from this project.** The checkout must be on the `ponie-setup` branch of `github.com/Ponie25/PonieShadowShell`, and the update applies the exact commit that was reviewed.
 - **A changed installer is not started on its own.** An update that brings a new `install.sh` shows the diffstat
   and asks in a terminal before anything is pulled; an update started from Settings opens a terminal with
   `rice-update` for that question instead of going on. `RICE_TRUST_UPDATE=1` is the explicit opt-out.

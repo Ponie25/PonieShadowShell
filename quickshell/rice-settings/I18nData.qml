@@ -1166,7 +1166,7 @@ Singleton {
             "Everything centered, or on the left side": "Wszystko na środku lub po lewej",
             "Cards: the month, the time and your music on tall cards. Classic: one column": "Karty: miesiąc, godzina i muzyka na wysokich kartach. Klasyczny: jedna kolumna",
             "Clipboard": "Schowek",
-            "Super + V shows everything you copied, texts and pictures. Type to search, Enter puts it back (and pastes it), Del removes it, Ctrl + P pins a text to the top. Float / tile a window moved to Super + Shift + V. Other keys: Settings > Keybinds.": "Super + V pokazuje wszystko, co skopiowałeś: teksty i obrazy. Pisz, żeby szukać, Enter wstawia z powrotem (i wkleja), Del usuwa, Ctrl + P przypina tekst na górze. Pływające / kafelkowe okno jest teraz pod Super + Shift + V. Inne klawisze: Ustawienia > Skróty.",
+            "Super + V shows everything you copied, texts and pictures. Type to search, Enter puts it back (and pastes it), Del removes it, Ctrl + P pins a text to the top. Other keys: Settings > Keybinds.": "Super + V pokazuje wszystko, co skopiowałeś: teksty i obrazy. Pisz, żeby szukać, Enter wstawia z powrotem (i wkleja), Del usuwa, Ctrl + P przypina tekst na górze. Inne klawisze: Ustawienia > Skróty.",
             "cliphist is not installed. Run the installer again (Settings > Update Center), or install cliphist and wl-clipboard.": "cliphist nie jest zainstalowany. Uruchom instalator ponownie (Ustawienia > Centrum aktualizacji) albo zainstaluj cliphist i wl-clipboard.",
             "Keep a clipboard history": "Zapisuj historię schowka",
             "Off: nothing you copy is written down": "Wyłączone: nic, co skopiujesz, nie jest zapisywane",

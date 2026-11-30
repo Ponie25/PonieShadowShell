@@ -70,6 +70,22 @@ def save(name, quiet=False):
         print(json.dumps({"saved": name}))
 
 
+def seed(name, defaults):
+    """Seed an empty profile store without replacing a user's profiles."""
+    rb = backup()
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    with rb.locked(os.path.join(DIR, ".seed.lock")):
+        if os.path.lexists(ACTIVE) or any(p.endswith(".dsbackup") for p in os.listdir(DIR)):
+            return
+        made = rb.save(DIR, quiet=True, profile_defaults=defaults)
+        try:
+            os.link(made, path_of(name))  # fail rather than overwrite if the name appeared meanwhile
+            if not os.path.lexists(ACTIVE):
+                set_active(name)
+        finally:
+            os.unlink(made)
+
+
 def cmd_list():
     rb = backup()
     out = []
@@ -92,8 +108,8 @@ def use(name):
     cur = active()
     if cur and cur != name and os.path.isfile(path_of(cur)):
         save(cur, quiet=True)
-    set_active(name)
     backup().restore(p, before=False, out=False)
+    set_active(name)
     print(json.dumps({"using": name}))
 
 
@@ -106,6 +122,8 @@ def main(a):
         save(n)
         if not active():
             set_active(n)
+    elif cmd == "seed" and len(a) == 4:
+        seed(check(a[2]), a[3])
     elif cmd == "use" and len(a) > 2:
         use(check(" ".join(a[2:])))
     elif cmd == "delete" and len(a) > 2:

@@ -51,22 +51,31 @@ extract_verified() { # extract_verified ARCHIVE DEST: unpack only into DEST, and
   mkdir -p "$dst" || return 1
   tar -xf "$arc" -C "$dst" 2>/dev/null
 }
-# an update is code from the network: it may only come from this project (any fork of it), never from an address
-# that was edited into the repo
+PONIE_REPO="https://github.com/Ponie25/PonieShadowShell.git"
+PONIE_BRANCH=ponie-setup
+
 update_remote_ok() {
-  local u; u="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
-  [[ "$u" =~ ^(https://|git@|ssh://(git@)?)(www\.)?github\.com[:/][^/]+/DarkShadowShell(\.git)?/?$ ]]
+  local u
+  u="$(git -C "$ROOT" remote get-url "${1:-origin}" 2>/dev/null)" || return 1
+  [[ "$u" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)Ponie25/PonieShadowShell(\.git)?/?$ ]]
 }
 
-# update_precheck: before the pull moves anything, fetch and ask about a changed installer (an answer after the pull
-# came too late: the new files were already there, and the next run started them without asking)
 update_precheck() {
-  local up t
-  GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= -C "$ROOT" fetch origin >>"${LOG:-/dev/null}" 2>&1 || return 0
-  up="$(git -C "$ROOT" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo origin/main)"
-  t="$(git -C "$ROOT" rev-parse "$up" 2>/dev/null || true)"
-  update_guard "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" "$t" || return 1
-  # shellcheck disable=SC2034  # read by install.sh, which sources this file
+  local old="$1" repo="${2:-$PONIE_REPO}" branch="${3:-$PONIE_BRANCH}" t
+  local ref="refs/remotes/ponie-release/$branch"
+  # Never pull the checked-out branch's upstream: it may be a different repository or branch.
+  if [ "$(git -C "$ROOT" ls-remote --get-url "$repo")" != "$repo" ]; then
+    fail "A Git URL rewrite changes the PonieShadowShell update address. Not updating."
+    return 1
+  fi
+  if ! GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= -c http.followRedirects=false -C "$ROOT" \
+      fetch --no-tags "$repo" "+refs/heads/$branch:$ref" >>"${LOG:-/dev/null}" 2>&1; then
+    fail "Could not fetch PonieShadowShell ($branch). Nothing was changed. Details: ${LOG:-unavailable}"
+    return 1
+  fi
+  t="$(git -C "$ROOT" rev-parse --verify "$ref^{commit}")" || return 1
+  update_guard "$old" "$t" || return 1
+  # shellcheck disable=SC2034  # consumed by install.sh; apply this exact commit, not a second pull
   GUARD_CHECKED="$t"
 }
 

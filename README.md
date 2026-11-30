@@ -7,14 +7,10 @@ Install the saved setup with the existing installer.
 ```bash
 git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git
 cd PonieShadowShell
-./install.sh --wm=niri --use-saved-settings
+./install.sh
 ```
 
-To select the wallpaper captured with this setup, run this from a running Niri session after installation.
-
-```bash
-"$HOME/.local/bin/rice-walls" set "$(xdg-user-dir PICTURES)/Wallpapers/space-black-hole-blue.jpg"
-```
+The installer picks the `sakura-night.jpg` wallpaper, the Niri window manager and creates the `Ponie` profile (Settings > System > Profiles) on a fresh install. Log out, pick **niri** on the login screen, and the setup is ready. Updates come from this repo's `ponie-setup` branch via Settings > Update Center or `rice-update`.
 
 ### Upstream DarkShadowShell documentation
 
@@ -86,46 +82,47 @@ The bar, the welcome window and Settings show **your distro's logo** automatical
 CachyOS and Fedora support is new: if something does not install, open an issue with the installer log and it gets fixed fast.
 
 ### Hyprland or niri
-The shell runs on **Hyprland** and on **niri** (the scrollable-tiling window manager), on every system above. Hyprland is set up by default; `./install.sh --wm=niri` sets up niri, `--wm=both` both (then you pick one on the login screen).
+The shell runs on **Hyprland** and on **niri** (the scrollable-tiling window manager), on every system above. A fresh machine defaults to niri; use `./install.sh --wm=hyprland` to choose Hyprland or `--wm=both` to pick at login.
 
 On niri everything works the same: the bar, the island, workspaces, widgets, dock, launcher, lock screen, Settings and its sliders (gaps, borders, corners, shadows, blur, animation styles, keyboard, monitors, your keybinds and autostart). The shell writes `~/.config/niri/config.kdl` for you (`rice-niri`) and checks it with `niri validate`, so it fits your niri version; your own niri settings go in `~/.config/niri/user.kdl` and always win. Blur needs niri 26.04 or newer. niri extras: `SUPER + Tab` (or the top-left corner) shows the overview, `SUPER + Shift + /` lists every key, and windows sit in columns (`SUPER + R` changes the width, `SUPER + F` maximizes, `SUPER + [` / `]` takes a window in or out of a column).
 
 ## Install in one minute
-Pick your system, paste the three lines, then log out, choose **Hyprland** or **niri** on the login screen and press `SUPER + U`.
+Pick your system, paste the three lines, then log out, choose **niri** on the login screen and press `SUPER + U`.
+This branch installs the Ponie setup by default: Niri, the `sakura-night.jpg` wallpaper and the `Ponie` profile in Settings > System > Profiles.
 Use `git clone` as below, not the ZIP from Releases: a ZIP copy cannot update itself (`rice-update` turns one into a git copy).
 
 **Arch Linux / CachyOS / EndeavourOS / Garuda**
 ```bash
 sudo pacman -S --needed git base-devel
-git clone https://github.com/shadowww-dev/DarkShadowShell shadows-shell && cd shadows-shell
+git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git && cd PonieShadowShell
 ./install.sh
 ```
 
 **Fedora / Nobara**
 ```bash
 sudo dnf install -y git
-git clone https://github.com/shadowww-dev/DarkShadowShell shadows-shell && cd shadows-shell
+git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git && cd PonieShadowShell
 ./install.sh
 ```
 
 **Gentoo** (a desktop profile is best: `eselect profile list`)
 ```bash
 sudo emerge --noreplace dev-vcs/git
-git clone https://github.com/shadowww-dev/DarkShadowShell shadows-shell && cd shadows-shell
+git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git && cd PonieShadowShell
 ./install.sh            # or first only the packages: bash install/gentoo.sh  (--pretend shows them)
 ```
 
 **NixOS**
 ```bash
-git clone https://github.com/shadowww-dev/DarkShadowShell shadows-shell && cd shadows-shell
+git clone --branch ponie-setup https://github.com/Ponie25/PonieShadowShell.git && cd PonieShadowShell
 # add to /etc/nixos/configuration.nix:
-#   imports = [ /path/to/shadows-shell/nix/module.nix ];
+#   imports = [ /path/to/PonieShadowShell/nix/module.nix ];
 #   programs.shadows-shell.user = "yourname";
 #   programs.shadows-shell.inputGroup = true;    # only for the push at the edge of Infinite Desktop
 sudo nixos-rebuild switch && ./install.sh
 ```
 
-The installer asks which window manager you want (Hyprland, niri or both), installs the packages, copies the configs and sets everything up. Every file it replaces is saved in `~/.config/darkshadows-shell-backup-<time>/`.
+The installer uses your existing window manager or defaults to niri on a clean machine, installs the packages and applies the setup. Use `--wm=hyprland` or `--wm=both` to override the choice. Every file it replaces is saved in `~/.config/darkshadows-shell-backup-<time>/`.
 - **Arch:** no AUR helper needed. `paru` or `yay` are used when you have one; otherwise yay is set up only if your Arch lacks something the shell needs. The Bibata cursor comes from GitHub when there is no AUR helper.
 - **Fedora:** COPR repositories give the newest Hyprland, Quickshell and awww; Atomic Fedora (Bazzite, Silverblue) gets the `rpm-ostree` commands instead.
 - **Gentoo:** `install/gentoo.sh` turns on the GURU and hyproverlay repositories (Hyprland moved out of the main tree in 2026), writes the keywords and USE flags the shell needs into `/etc/portage/package.accept_keywords/darkshadow-shell` and `/etc/portage/package.use/darkshadow-shell`, lets Portage work out the rest (`--autounmask`, only the `package.*` files are changed) and emerges everything, using your binhost when you have one. It turns the services on with OpenRC or systemd. The first run compiles for an hour or more (Qt 6, Hyprland); an update emerges only what is missing.

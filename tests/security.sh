@@ -84,14 +84,15 @@ git -C "$ROOT" -c user.name=t -c user.email=t@t commit -qm other
 other="$(git -C "$ROOT" rev-parse HEAD)"
 
 remote() { git -C "$ROOT" remote remove origin 2>/dev/null; git -C "$ROOT" remote add origin "$1"; update_remote_ok; }
-remote "git@github.com:notwafel/DarkShadowShell.git" && ok "accepts the ssh remote" || bad "ssh remote"
-remote "https://github.com/shadowww-dev/DarkShadowShell" && ok "accepts the https remote" || bad "https remote"
-remote "https://github.com/evil/DarkShadowShell" && ok "accepts a fork" || bad "fork remote"
-remote "https://example.com/x/DarkShadowShell" && bad "accepted a foreign host" || ok "refuses a foreign host"
-remote "https://evil.example/github.com/evil/DarkShadowShell" && bad "accepted a path on a foreign host" || ok "refuses a foreign host with a github.com path"
-remote "ssh://git@evil.example/github.com/evil/DarkShadowShell.git" && bad "accepted a foreign ssh host" || ok "refuses a foreign ssh host"
-remote "https://gitlab.com/github.com/evil/DarkShadowShell.git" && bad "accepted another host with a github.com path" || ok "refuses another host with a github.com path"
+remote "git@github.com:Ponie25/PonieShadowShell.git" && ok "accepts the ssh remote" || bad "ssh remote"
+remote "https://github.com/Ponie25/PonieShadowShell" && ok "accepts the https remote" || bad "https remote"
+remote "https://github.com/another-owner/PonieShadowShell" && bad "accepted another owner" || ok "refuses another owner"
+remote "https://example.com/x/PonieShadowShell" && bad "accepted a foreign host" || ok "refuses a foreign host"
+remote "https://evil.example/github.com/evil/PonieShadowShell" && bad "accepted a path on a foreign host" || ok "refuses a foreign host with a github.com path"
+remote "ssh://git@evil.example/github.com/evil/PonieShadowShell.git" && bad "accepted a foreign ssh host" || ok "refuses a foreign ssh host"
+remote "https://gitlab.com/github.com/evil/PonieShadowShell.git" && bad "accepted another host with a github.com path" || ok "refuses another host with a github.com path"
 remote "https://github.com/evil/other" && bad "accepted another repo" || ok "refuses another repo"
+remote "https://github.com/shadowww-dev/DarkShadowShell" && bad "accepted the upstream repo" || ok "refuses the upstream repo"
 
 update_guard "$old" "$old" && ok "same commit needs no confirmation" || bad "same commit"
 update_guard "$new" "$other" </dev/null && ok "an update without a new installer passes" || bad "unchanged install.sh"
@@ -114,9 +115,19 @@ git clone -q "$ROOT" "$tmp/clone"
 git -C "$tmp/clone" reset -q --hard "$old"
 printf 'echo newer\n' >"$ROOT/install.sh"
 git -C "$ROOT" -c user.name=t -c user.email=t@t commit -qam newer
-( ROOT="$tmp/clone"; LOG=/dev/null; update_precheck </dev/null ) && bad "update_precheck let a changed installer through"
+fixture="$ROOT"
+fixture_branch="$(git -C "$fixture" branch --show-current)"
+fixture_tip="$(git -C "$fixture" rev-parse HEAD)"
+( ROOT="$tmp/clone"; LOG=/dev/null; update_precheck "$old" "$fixture" "$fixture_branch" </dev/null ) &&
+  bad "update_precheck let a changed installer through"
+[ "$(git -C "$tmp/clone" rev-parse "refs/remotes/ponie-release/$fixture_branch")" = "$fixture_tip" ] ||
+  bad "update_precheck did not fetch the intended branch"
 [ "$(git -C "$tmp/clone" rev-parse HEAD)" = "$old" ] && ok "a refused update moves nothing (asked before the pull)" \
   || bad "the files moved before the question"
+# an insteadOf rewrite of the update address refuses the update
+git -C "$tmp/clone" config "url.$tmp/other.insteadOf" "$fixture"
+out="$(ROOT="$tmp/clone" LOG=/dev/null update_precheck "$old" "$fixture" "$fixture_branch" </dev/null 2>&1 || true)"
+case "$out" in *"Git URL rewrite"*) ok "a rewritten update address is refused" ;; *) bad "rewrite was not detected" ;; esac
 
 # ---- rice-cursor reads the same list (installed copy) and refuses unpinned files
 mkdir -p "$tmp/home/.local/bin" "$tmp/home/.local/share/rice"

@@ -6,6 +6,7 @@
   rice-wm version                  "Hyprland 0.56.2" / "niri 26.04"
   rice-wm workspace N|e+1|e-1      go to workspace N (the next / previous one)
   rice-wm move-to N                move the focused window to workspace N
+  rice-wm niri-toggle-float        float the focused window at a smaller size in the center, or tile it again
   rice-wm dpms off|on              screens off / on (hypridle)
   rice-wm exit                     log out (leave the window manager)
   rice-wm reload                   read the config again (niri: rice-niri writes it again, niri reloads it)
@@ -17,11 +18,13 @@
 
 Scripts and the Quickshell apps call this, so each of them works on both window managers.
 """
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 
 HOME = os.path.expanduser("~")
 BIN = HOME + "/.local/bin"
@@ -193,6 +196,82 @@ def move_to(n):
     return False
 
 
+def niri_toggle_float():
+    sock = niri_socket()
+    if not sock:
+        return False
+    # Serialize presses so a second toggle cannot retile the window during the resize.
+    state_path = sock + ".rice-float.json"
+    with open(sock + ".rice-float.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        window = nj("focused-window")
+        if not window:
+            return True
+        window_id = window["id"]
+        state_key = str(window_id)
+
+        def action(name, *args):
+            return quiet(["niri", "msg", "action", name, "--id", str(window_id), *map(str, args)])
+
+        def floating_window():
+            return next((w for w in nj("windows") or [] if w["id"] == window_id and w["is_floating"]), None)
+
+        try:
+            with open(state_path) as state:
+                saved_widths = json.load(state)
+        except (OSError, ValueError):
+            saved_widths = {}
+
+        def save_width(width):
+            windows = nj("windows")
+            if windows is not None:
+                live = {str(w["id"]) for w in windows if w["is_floating"]}
+                for key in saved_widths.keys() - live:
+                    del saved_widths[key]
+            if width is not None:
+                saved_widths[state_key] = width
+            with open(state_path + ".new", "w") as state:
+                json.dump(saved_widths, state)
+            os.replace(state_path + ".new", state_path)
+
+        if window["is_floating"]:
+            if not action("move-window-to-tiling"):
+                return False
+            width = saved_widths.pop(state_key, None)
+            save_width(None)
+            # niri creates the new column at the floating width. Restore the width before the toggle.
+            return width is None or action("set-window-width", width)
+
+        width, height = (window.get("layout") or {}).get("window_size") or (0, 0)
+        target = None
+        if width > 0 and height > 0:
+            scale = 0.7
+            output = (nj("focused-output") or {}).get("logical")
+            if output:
+                scale *= min(1, output["width"] / width, output["height"] / height)
+            target = (max(1, round(width * scale)), max(1, round(height * scale)))
+
+        if not action("move-window-to-floating") or not floating_window():
+            return False
+        if target:
+            save_width(width)
+        # Older niri versions expose floating state but omit window dimensions from IPC.
+        new_width, new_height = target or ("70%", "70%")
+        action("set-window-width", new_width)
+        action("set-window-height", new_height)
+
+        # Center using the size acknowledged by the client, including its minimum size or resize increments.
+        for _ in range(10):
+            current = floating_window()
+            if not current:
+                return False
+            size = (current.get("layout") or {}).get("window_size")
+            if size and target and all(abs(actual - wanted) <= 4 for actual, wanted in zip(size, target)):
+                break
+            time.sleep(0.025)
+        return bool(floating_window()) and action("center-window")
+
+
 def dpms(state):
     wm = detect()
     if wm == "niri":
@@ -268,6 +347,8 @@ def main(a):
         sys.exit(0 if workspace(r[0]) else 1)
     elif c == "move-to" and r:
         sys.exit(0 if move_to(r[0]) else 1)
+    elif c == "niri-toggle-float":
+        sys.exit(0 if niri_toggle_float() else 1)
     elif c == "dpms" and r and r[0] in ("on", "off"):
         sys.exit(0 if dpms(r[0]) else 1)
     elif c == "exit":

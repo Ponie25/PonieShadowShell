@@ -44,7 +44,8 @@ Item {
             ["Super + G", "Game bar", "gamebar"], ["Super + Alt + D", "Dashboard", "dashboard"], ["Super + L", "Lock the screen", "lock"],
             ["Super + V", "Clipboard: everything you copied", "clipboard"] ] },
         { name: "Windows", sym: "select_window", keys: [
-            ["Super + Q", "Close the window", "close"], ["Super + Shift + V", "Float / tile the window", "float"],
+            ["Super + Q", "Close the window", "close"], ["Alt + T", "Float / tile the window", "float"],
+            ["Super + H", "Minimize the window", "minimize"],
             ["Super + F", "Make the column as wide as the screen"], ["Super + Shift + F", "Fullscreen"],
             ["Super + T", "Windows of a column as tabs"], ["Super + R", "Next column width"],
             ["Super + Minus / Equal", "Column narrower / wider"], ["Super + [  /  ]", "Put the window in the column next to it / take it out"],

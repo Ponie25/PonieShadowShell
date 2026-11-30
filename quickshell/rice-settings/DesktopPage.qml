@@ -304,7 +304,7 @@ Item {
             SectionTitle { text: I18n.t("Clipboard") }
             T {
                 width: parent.width; wrapMode: Text.WordWrap; kind: "dim"
-                text: I18n.t("Super + V shows everything you copied, texts and pictures. Type to search, Enter puts it back (and pastes it), Del removes it, Ctrl + P pins a text to the top. Float / tile a window moved to Super + Shift + V. Other keys: Settings > Keybinds.")
+                text: I18n.t("Super + V shows everything you copied, texts and pictures. Type to search, Enter puts it back (and pastes it), Del removes it, Ctrl + P pins a text to the top. Other keys: Settings > Keybinds.")
             }
             Item {
                 id: clip
