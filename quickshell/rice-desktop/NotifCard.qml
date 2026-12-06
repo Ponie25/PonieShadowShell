@@ -2,7 +2,7 @@ import Quickshell
 import QtQuick
 
 // One notification, in the look of the control center: the app's icon inside your shape, the app and the time,
-// the title, the text, a picture when it sent one, its buttons and a close button.
+// the title, the text, its buttons and a close button. Attachments are shown in the notification history.
 // As a pop-up it grows in from its side (Material 3 emphasized-decelerate), shows how long it stays as a thin
 // line that runs out, waits longer for what matters (the pointer on it keeps it) and slips away when it goes.
 Item {
@@ -19,7 +19,7 @@ Item {
     readonly property var made: new Date()
     readonly property int fs: nf ? nf.fontSize : 13
     readonly property bool fromRight: !nf || nf.posX !== "left"
-    readonly property string img: n && n.image && (!nf || nf.images) ? n.image : ""
+    readonly property string attachmentImage: !popup && n && n.image && (!nf || nf.images) ? n.image : ""
     implicitHeight: body.implicitHeight + 30
     height: implicitHeight
 
@@ -114,11 +114,14 @@ Item {
             textFormat: Text.StyledText
             text: nc.n ? (nc.n.body || "") : ""; color: nc.pal.dim; font.family: Fonts.main; font.pixelSize: nc.fs - 1
             onLinkActivated: function(l) { Quickshell.execDetached(["xdg-open", l]) } }
-        // a picture it sent (a screenshot, a cover ...)
-        Item {
-            visible: nc.img !== ""
-            width: parent.width; height: visible ? 126 : 0
-            RoundImage { anchors.fill: parent; anchors.topMargin: 6; cornerRadius: 16; source: nc.img }
+        Loader {
+            active: nc.attachmentImage !== ""
+            visible: active
+            width: parent.width
+            height: active ? 126 : 0
+            sourceComponent: Item {
+                RoundImage { anchors.fill: parent; anchors.topMargin: 6; cornerRadius: 16; source: nc.attachmentImage }
+            }
         }
         Flow {
             width: parent.width
