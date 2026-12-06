@@ -143,6 +143,47 @@ PanelWindow {
     readonly property bool outputMuted: sink?.audio?.muted === true
     readonly property bool micMuted: source?.audio?.muted === true
     readonly property string profile: sv.profile || ""
+    readonly property var powerModes: [
+        { key: "power-saver", label: Tr.t("Power saver"), icon: "eco" },
+        { key: "balanced", label: Tr.t("Balanced"), icon: "balance" },
+        { key: "performance", label: Tr.t("Performance"), icon: "bolt" }
+    ].filter(mode => (sv.profiles || []).includes(mode.key))
+    readonly property var currentPowerMode: powerModes.find(mode => mode.key === profile)
+
+    Process {
+        id: profileQuery
+        command: [Quickshell.env("HOME") + "/.local/bin/rice-services", "pp", "state"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let state
+                try { state = JSON.parse(text) } catch (e) { return }
+                cc.showPowerProfiles(state)
+            }
+        }
+    }
+    Process {
+        id: profileChooser
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const chosen = text.trim()
+                if (!cc.powerModes.some(mode => mode.key === chosen)) return
+                cc.bin(["rice-services", "profile", chosen])
+                again.restart()
+            }
+        }
+    }
+    function showPowerProfiles(state) {
+        if (!open || !state?.profiles?.length || profileChooser.running) return
+        sv = Object.assign({}, sv, { profile: state.active, profiles: state.profiles })
+        const command = ["notify-send", "--transient", "--app-name=DarkShadow's Shell",
+                         "--category=x-rice.power-profile"]
+        for (const mode of powerModes)
+            command.push("--action=" + mode.key + "=" + (mode.key === profile ? "✓ " : "") + mode.label)
+        command.push(Tr.t("Power profile"))
+        profileChooser.command = command
+        open = false
+        profileChooser.running = true
+    }
     readonly property var controlStates: ({
         brightness: { available: bright >= 0, level: Math.max(0, bright) / 100 },
         volume: { available: !!sink, icon: outputMuted ? "volume_off" : "volume_up", glyph: outputMuted ? "󰖁" : "󰕾",
@@ -162,10 +203,8 @@ PanelWindow {
         airplane: { on: sv.airplane === true, sub: Tr.t(sv.airplane === true ? "On" : "Off") },
         record: { on: recording, label: recording ? recTime : Tr.t("Record"), compactLabel: recording ? recTime : "", sub: recording ? Tr.t("Stop recording") : "",
                   icon: recording ? "stop_circle" : "radio_button_checked" },
-        profile: { available: sv.have?.powerprofilesctl === true, on: profile === "performance",
-                   compactLabel: Tr.t(profile === "performance" ? "High" : (profile === "power-saver" ? "Low" : "Medium")),
-                   icon: profile === "performance" ? "bolt" : (profile === "power-saver" ? "eco" : "balance"),
-                   sub: Tr.t(profile === "performance" ? "High" : (profile === "power-saver" ? "Low" : "Medium")) },
+        profile: { available: powerModes.length > 0, icon: currentPowerMode?.icon || "balance",
+                   sub: currentPowerMode?.label || "" },
         media: { available: Player.has },
     })
     function activateControl(key) {
@@ -188,13 +227,9 @@ PanelWindow {
             if (recording) recording = false
             else open = false
             break
-        case "profile": {
-            const next = profile === "power-saver" ? "balanced" : (profile === "balanced" ? "performance" : "power-saver")
-            sv = Object.assign({}, sv, { profile: next })
-            bin(["rice-services", "profile", next])
-            again.restart()
+        case "profile":
+            if (!profileChooser.running && !profileQuery.running) profileQuery.running = true
             break
-        }
         case "terminal":
             open = false
             sh("kitty >/dev/null 2>&1 &")

@@ -10,7 +10,8 @@ Scope {
     id: nfy
     property bool shellMode: false
     property bool dnd: false
-    readonly property var list: srvLoader.item ? srvLoader.item.trackedNotifications.values : []
+    readonly property var list: srvLoader.item
+        ? srvLoader.item.trackedNotifications.values.filter(n => !isPowerProfileChooser(n)) : []
     readonly property int count: list.length
     // the lock screen shows how many wait and from which apps (rice-lock notif-count / notif-apps.json)
     onCountChanged: appsT.restart()
@@ -114,6 +115,9 @@ Scope {
     // V6.80: a volume or brightness pop-up (rice-media, swayosd-like: one that replaces itself) takes the place of
     // the last one instead of piling up, and is not kept in the list: holding a key made dozens of them
     function osdLike(n) { const a = String(n.appName || ""); return a === "rice-media" || a === "swayosd" }
+    function isPowerProfileChooser(n) {
+        return n.transient && n.hints?.category === "x-rice.power-profile"
+    }
     function arrive(n) {
         if (osdLike(n)) {
             for (let i = 0; i < pops.length; i++) {
@@ -135,16 +139,20 @@ Scope {
             try { n.closed.connect(function() { nfy.leave(e.key) }) } catch (x) { }
             return
         }
-        if (nfy.dnd && !urgent(n)) return
-        if (islandTakes && !urgent(n)) {
+        // An explicit choice from Control Center uses the popup even in Do Not Disturb.
+        const profileChooser = isPowerProfileChooser(n)
+        if (nfy.dnd && !urgent(n) && !profileChooser) return
+        if (islandTakes && !urgent(n) && !profileChooser) {
             nfy.islandNotification(n)
         } else {
             const e = { key: ++nfy.seq, n: n }
             const p = pops.slice(); p.unshift(e)
             pops = p
             if (p.length > 4) leave(p[p.length - 1].key)
+            if (profileChooser) drops = drops.concat([e.key])
             try { n.closed.connect(function() { nfy.leave(e.key) }) } catch (x) { }
         }
+        if (profileChooser) return
         Quickshell.execDetached(["bash", "-c", "SWAYNC_APP_NAME=\"$1\" \"$HOME/.local/bin/rice-sound\" notify", "_", n.appName || ""])
     }
     function find(key) { for (let i = 0; i < pops.length; i++) if (pops[i].key === key) return pops[i]; return null }

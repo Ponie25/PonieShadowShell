@@ -130,7 +130,9 @@ def state():
         "awake": awake_on(),
         "nightlight": night_on(),
     }
-    s["profile"] = profile_get()
+    power = pp_state()
+    s["profile"] = profile_get(power)
+    s["profiles"] = power["profiles"]
     # "powerprofilesctl": power modes work (over D-Bus too, so tuned-ppd counts)
     s["have"]["powerprofilesctl"] = bool(s["profile"])
     s["airplane"] = have["nmcli"] and not s["wifi"] and not s["bluetooth"] and out(["nmcli", "radio", "wwan"]) != "enabled"
@@ -316,8 +318,9 @@ def pp_start():
     sys.exit(1)
 
 
-def profile_get():
-    st = pp_state()
+def profile_get(st=None):
+    if st is None:
+        st = pp_state()
     return st["active"] or ("balanced" if st["running"] else "")
 
 
