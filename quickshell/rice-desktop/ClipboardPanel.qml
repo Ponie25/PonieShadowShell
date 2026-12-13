@@ -18,7 +18,7 @@ PanelWindow {
     readonly property real et: ease(t)
     onOpenChanged: {
         t = open ? 1 : 0
-        if (open) { query = ""; cur = 0; filter = "all"; armed = false; listP.running = true; field.forceActiveFocus(); appear.restart() }
+        if (open) { pendingCopy = null; query = ""; cur = 0; filter = "all"; armed = false; listP.running = true; field.forceActiveFocus(); appear.restart() }
     }
 
     Trigger {
@@ -71,13 +71,25 @@ PanelWindow {
     property int cur: 0
     onShownChanged: if (cur >= shown.length) cur = Math.max(0, shown.length - 1)
 
+    property var pendingCopy: null
+    readonly property bool keyboardActive: field.Window.active
+    onKeyboardActiveChanged: sendCopy()
+
+    function sendCopy() {
+        // Send the paste after the compositor has taken keyboard focus away from the panel.
+        if (open || keyboardActive || pendingCopy === null) return
+        const command = pendingCopy
+        pendingCopy = null
+        run(command)
+    }
+
     function pick(i) {
         const e = shown[i]
-        if (!e) return
+        if (!open || !e) return
         Sfx.play("click")
+        pendingCopy = e.kind === "pin" ? ["copy-text", e.text] : ["copy", String(e.id)]
         open = false
-        if (e.kind === "pin") run(["copy-text", e.text])
-        else run(["copy", String(e.id)])
+        sendCopy()
     }
     function remove(i) {
         const e = shown[i]

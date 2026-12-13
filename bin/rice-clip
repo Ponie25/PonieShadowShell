@@ -51,9 +51,11 @@ def save(c):
     os.replace(tmp, CFG)
 
 
-def run(cmd, inp=None, timeout=4, text=True):
+def run(cmd, inp=None, timeout=4, text=True, capture_stdout=True):
     try:
-        r = subprocess.run(cmd, input=inp, capture_output=True, timeout=timeout, text=text)
+        r = subprocess.run(cmd, input=inp, timeout=timeout, text=text,
+                           stdout=subprocess.PIPE if capture_stdout else subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
         return r.returncode, r.stdout
     except Exception:
         return 1, "" if text else b""
@@ -134,28 +136,24 @@ def cmd_list(n=60):
     print(json.dumps(out))
 
 
-def paste_later():
-    """paste into the window that had the keyboard (the panel closes first, so give it a moment)"""
-    if not load()["paste"] or not have("wtype"):
-        return
-    subprocess.Popen(["bash", "-c", "sleep 0.25; wtype -M ctrl -k v -m ctrl"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+def copy_and_paste(data):
+    # The clipboard owner stays alive after wl-copy returns and can retain its output descriptors.
+    code, _ = run(["wl-copy"], inp=data, text=False, capture_stdout=False)
+    if code:
+        sys.exit(1)
+    if load()["paste"] and have("wtype"):
+        run(["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"], capture_stdout=False)
 
 
 def cmd_copy(cid):
-    line = entry_line(cid)
-    if not line:
-        sys.exit(1)
-    code, data = cliphist("decode", inp=line + "\n", text=False)
+    code, data = cliphist("decode", cid, text=False)
     if code != 0:
         sys.exit(1)
-    run(["wl-copy"], inp=data, text=False)
-    paste_later()
+    copy_and_paste(data)
 
 
 def cmd_copy_text(t):
-    run(["wl-copy", "--", t])
-    paste_later()
+    copy_and_paste(t.encode())
 
 
 def cmd_delete(cid):
